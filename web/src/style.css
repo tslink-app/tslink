@@ -120,6 +120,7 @@ svg { fill: currentColor; }
   padding: 14px 28px; border-radius: 32px; background: #3c4043; pointer-events: none; transition: opacity .3s;
 }
 #toast:empty { opacity: 0; }
+#toast svg { width: 24px; height: 24px; margin-right: 10px; vertical-align: -5px; fill: var(--warn); }
 #debug {
   position: absolute; right: 16px; top: 16px; margin: 0; padding: 14px 18px; border-radius: 12px;
   background: #000c; color: #0f0; font: 15px/1.4 ui-monospace, Menlo, Consolas, monospace; pointer-events: none;
