@@ -692,14 +692,22 @@ $('help-pairing').addEventListener('click', () => showPairing(true));
 $('help-retry').addEventListener('click', () => conn.restart());
 
 function setMaxFps(max: number) {
-  if (weakLinkStarts(maxFps, max)) toast(WEAK_LINK_TOAST);
+  if (weakLinkStarts(maxFps, max)) toast(WEAK_LINK_TOAST, $('weak-link'));
   maxFps = max;
   $('weak-link').toggleAttribute('hidden', max >= FULL_FPS);
 }
 
 let toastTimer = 0;
-function toast(text: string) {
-  $('toast').textContent = text;
+function toast(text: string, icon?: Element) {
+  const t = $('toast');
+  t.textContent = text;
+  if (icon) {
+    const i = icon.cloneNode(true) as Element;
+    i.removeAttribute('id');
+    i.removeAttribute('hidden');
+    i.setAttribute('aria-hidden', 'true');
+    t.prepend(i);
+  }
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => { $('toast').textContent = ''; }, 4000);
 }
