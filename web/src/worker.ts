@@ -8,7 +8,7 @@ import {
   type FromWorker, type PaneStats, type ToWorker,
 } from './protocol';
 import { Reorderer } from './reorder';
-import { delayReport, DrawGaps, frameDelayMs, Samples } from './stats';
+import { delayReport, DrawGaps, frameDelayMs, phoneMs, Samples } from './stats';
 
 const scope = self as unknown as {
   postMessage(m: FromWorker): void;
@@ -17,7 +17,7 @@ const scope = self as unknown as {
 const post = (m: FromWorker) => scope.postMessage(m);
 const log = (text: string) => post({ type: 'log', text });
 
-interface Frame { au: Uint8Array; key: boolean; ptsUs: number }
+interface Frame { au: Uint8Array; key: boolean; ptsUs: number; sendUs: number; atMs: number }
 
 class PaneDecoder {
   private ctx: OffscreenCanvasRenderingContext2D | null = null;
@@ -42,6 +42,9 @@ class PaneDecoder {
   private gaps = new DrawGaps();
   private decodeMs = new Samples(600);
   private delayMs = new Samples(120);
+  private phoneMs = new Samples(120);
+  private netMs = new Samples(120);
+  private waitMs = new Samples(120);
   private droppedDecoded = 0;
   private errors = 0;
   private width = 0;
@@ -75,7 +78,13 @@ class PaneDecoder {
     if (f.key && !this.ensureDecoder(f.au)) { this.seq.resync(); return; }
     const d = this.decoder;
     if (!d || d.state !== 'configured') { this.seq.resync(); return; }
-    this.decodeCalls.set(f.ptsUs, performance.now());
+    const now = performance.now();
+    this.decodeCalls.set(f.ptsUs, now);
+    this.waitMs.push(performance.timeOrigin + now - f.atMs);
+    const phone = phoneMs(f.ptsUs, f.sendUs);
+    if (phone !== null) this.phoneMs.push(phone);
+    const net = frameDelayMs(f.atMs, clockOffsetMs, f.sendUs);
+    if (net !== null) this.netMs.push(net);
     try {
       d.decode(new EncodedVideoChunk({ type: f.key ? 'key' : 'delta', timestamp: f.ptsUs, data: f.au }));
     } catch (e) {
@@ -173,7 +182,7 @@ class PaneDecoder {
   reset() {
     this.seq.reset();
     this.gaps.reset();
-    this.delayMs.clear();
+    for (const w of [this.delayMs, this.phoneMs, this.netMs, this.waitMs]) w.clear();
   }
 
   stats(): PaneStats {
@@ -184,6 +193,12 @@ class PaneDecoder {
       decodeP95: this.decodeMs.pct(0.95),
       delayP50: this.delayMs.pct(0.5),
       delayP95: this.delayMs.pct(0.95),
+      phoneP50: this.phoneMs.pct(0.5),
+      phoneP95: this.phoneMs.pct(0.95),
+      netP50: this.netMs.pct(0.5),
+      netP95: this.netMs.pct(0.95),
+      waitP50: this.waitMs.pct(0.5),
+      waitP95: this.waitMs.pct(0.95),
       droppedDecoded: this.droppedDecoded,
       droppedEncoded: this.seq.dropped,
       codec: this.codecStr,
@@ -196,7 +211,7 @@ class PaneDecoder {
       stalls: this.gaps.stalls,
     };
     this.drawn = 0;
-    this.delayMs.clear();
+    for (const w of [this.delayMs, this.phoneMs, this.netMs, this.waitMs]) w.clear();
     return s;
   }
 }
@@ -231,7 +246,7 @@ scope.onmessage = (e) => {
       const b = new Uint8Array(m.buf);
       const h = parseHeader(b);
       if (!h || h.kind !== KIND_VIDEO) return;
-      pane(h.pane).seq.push(h.seq, { au: b.subarray(HEADER_LEN), key: (h.flags & FLAG_KEY) !== 0, ptsUs: h.ptsUs });
+      pane(h.pane).seq.push(h.seq, { au: b.subarray(HEADER_LEN), key: (h.flags & FLAG_KEY) !== 0, ptsUs: h.ptsUs, sendUs: h.sendUs, atMs: m.atMs });
       break;
     }
     case 'lost': {

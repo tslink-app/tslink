@@ -900,13 +900,12 @@ async fn handle_session(
 
 async fn send_frames(conn: Arc<Connection>, mut rx: mpsc::Receiver<Frame>) {
     let permits = Arc::new(Semaphore::new(INFLIGHT_STREAMS));
-    let epoch = Instant::now();
     let mut seqs: HashMap<u16, u32> = HashMap::new();
     while let Some(f) = rx.recv().await {
         let Ok(permit) = permits.clone().acquire_owned().await else { break };
         let Ok(opening) = conn.open_uni().await else { break };
         let seq = seqs.entry(f.pane).or_insert(0);
-        let header = encode_header(f.flags, f.pane, *seq, f.pts_us, epoch.elapsed().as_micros() as u64);
+        let header = encode_header(f.flags, f.pane, *seq, f.pts_us, monotonic_us());
         *seq = seq.wrapping_add(1);
         let key = f.flags & FLAG_KEY != 0;
         tokio::spawn(async move {
