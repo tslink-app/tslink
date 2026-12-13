@@ -2,6 +2,7 @@ package app.tslink.engine
 
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.display.VirtualDisplayConfig
 import android.media.MediaCodec
 import android.os.Build
 import android.os.Bundle
@@ -123,6 +124,14 @@ class Pane(
         val ctor = DisplayManager::class.java.getDeclaredConstructor(android.content.Context::class.java)
         ctor.isAccessible = true
         val dm = ctor.newInstance(Shell.context)
+        if (Build.VERSION.SDK_INT >= 34) {
+            runCatching {
+                val config = VirtualDisplayConfig.Builder("tslink-$id", width, height, dpi)
+                    .setSurface(surface).setFlags(flags).setRequestedRefreshRate(Codecs.FPS.toFloat()).build()
+                return DisplayManager::class.java.getMethod("createVirtualDisplay", VirtualDisplayConfig::class.java)
+                    .invoke(dm, config) as VirtualDisplay
+            }.onFailure { Log.w(TAG, "pane $id: no ${Codecs.FPS} fps display, using the default: ${Shell.cause(it)}") }
+        }
         return dm.createVirtualDisplay("tslink-$id", width, height, dpi, surface, flags)
     }
 

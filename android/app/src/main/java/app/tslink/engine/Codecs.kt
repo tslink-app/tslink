@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 object Codecs {
     /** Highest format level for [configure] (all optional keys). */
     const val TOP_LEVEL = 4
+    const val FPS = 60
 
     fun mime(codec: String): String = if (codec == "hevc") MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
 
@@ -66,7 +67,7 @@ object Codecs {
         fun format(level: Int) = MediaFormat.createVideoFormat(mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+            setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
             // Long GOP; keyframes are requested when a client (re)connects or
             // the sender has to skip frames.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
