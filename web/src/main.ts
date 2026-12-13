@@ -10,7 +10,7 @@ import { formatCode, makeCert, weekStart } from './cert';
 import { ErrorWindow, fingerprint, LogRing, maskCode, resolveCode, shortUA, utcStamp } from './diag';
 import { afterClose, groupApps, refreshRecents, resumeAction, withFront } from './apps';
 import { accentFrom, textOn } from './theme';
-import { describe as describePhone, parsePhoneStatus, WEAK_LINK_TOAST } from './phonestatus';
+import { describe as describePhone, linkIsWeak, parsePhoneStatus, WEAK_LINK_TOAST, weakLinkStarts } from './phonestatus';
 import { parseMedia, subtitle, type NowPlaying } from './media';
 import { drawQr, newSecret, pairedCode, pairingView, qrModules, qrStatusText, qrText } from './pairing';
 import { PairSession } from './pairsession';
@@ -247,8 +247,8 @@ function onMessage(m: PhoneMsg) {
     case 'media': setMedia(parseMedia(m as Record<string, unknown>)); break;
     case 'phone': showPhoneStatus(m as Record<string, unknown>); break;
     case 'rate': rateKbps = Number(m.kbps) || 0; break;
-    case 'link': setWeakLink(m.weak === true); break;
-    case 'fps': setWeakLink(Number(m.max) < 60); break;
+    case 'link':
+    case 'fps': setWeakLink(linkIsWeak(m as Record<string, unknown>)); break;
     case 'error': toast(`Phone: ${m.msg}`); break;
     case 'notif': {
       const n = sanitizeNotif(m);
@@ -693,7 +693,7 @@ $('help-pairing').addEventListener('click', () => showPairing(true));
 $('help-retry').addEventListener('click', () => conn.restart());
 
 function setWeakLink(weak: boolean) {
-  if (weak && !weakLink) toast(WEAK_LINK_TOAST, $('weak-link'));
+  if (weakLinkStarts(weakLink, weak)) toast(WEAK_LINK_TOAST, $('weak-link'));
   weakLink = weak;
   $('weak-link').toggleAttribute('hidden', !weak);
 }

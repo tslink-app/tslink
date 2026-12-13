@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest';
-import { describe, LINK_MAX, parsePhoneStatus } from './phonestatus';
+import { describe, LINK_MAX, linkIsWeak, parsePhoneStatus, weakLinkStarts } from './phonestatus';
 
 group('phone status', () => {
   it('reads the message', () => {
@@ -40,5 +40,28 @@ group('phone status', () => {
     expect(parsePhoneStatus({ link: 'x'.repeat(500) }).link).toHaveLength(LINK_MAX);
     expect(parsePhoneStatus({ link: 'a\nb' }).link).toBe('a b');
     expect(parsePhoneStatus({ link: 5 }).link).toBe('');
+  });
+});
+
+group('weak link', () => {
+  it('pops up only when the link turns weak', () => {
+    expect(weakLinkStarts(false, true)).toBe(true);
+    expect(weakLinkStarts(true, true)).toBe(false);
+    expect(weakLinkStarts(true, false)).toBe(false);
+    expect(weakLinkStarts(false, false)).toBe(false);
+  });
+
+  it('reads the link message strictly', () => {
+    expect(linkIsWeak({ t: 'link', weak: true })).toBe(true);
+    expect(linkIsWeak({ t: 'link', weak: false })).toBe(false);
+    expect(linkIsWeak({ t: 'link', weak: 'yes' })).toBe(false);
+    expect(linkIsWeak({ t: 'link' })).toBe(false);
+  });
+
+  it('treats an old phone lowering the frame rate as weak', () => {
+    expect(linkIsWeak({ t: 'fps', max: 30 })).toBe(true);
+    expect(linkIsWeak({ t: 'fps', max: 60 })).toBe(false);
+    expect(linkIsWeak({ t: 'fps', max: 'x' })).toBe(false);
+    expect(linkIsWeak({ t: 'fps' })).toBe(false);
   });
 });

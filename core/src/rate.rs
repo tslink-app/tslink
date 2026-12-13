@@ -152,13 +152,13 @@ impl LinkHealth {
     }
 
     pub fn tick(&mut self, now: Instant, s: &Sample, level: u32) -> Option<bool> {
-        if level < WEAK_LEVEL && s.sent >= MOVING_FRAMES {
+        let starting = now.duration_since(self.started) < STARTUP;
+        if !starting && level < WEAK_LEVEL && s.sent >= MOVING_FRAMES {
             self.low_since.get_or_insert(now);
         } else {
             self.low_since = None;
         }
         let blurry = self.low_since.is_some_and(|t| now.duration_since(t) >= LOW_FOR);
-        let starting = now.duration_since(self.started) < STARTUP;
         if !starting && (s.rtt >= STALL_RTT || blurry) {
             self.last_bad = Some(now);
         }
@@ -387,6 +387,15 @@ mod link_health_tests {
         let (mut h, mut t) = (LinkHealth::new(t0), t0);
         assert!(ticks(&mut h, &mut t, 9, sample(333, 0, 3), MAX_LEVEL).is_empty());
         assert_eq!(ticks(&mut h, &mut t, 1, sample(333, 0, 3), MAX_LEVEL), [true]);
+    }
+
+    #[test]
+    fn a_low_bitrate_while_starting_up_does_not_count_towards_the_3_s() {
+        let t0 = Instant::now();
+        let (mut h, mut t) = (LinkHealth::new(t0), t0);
+        assert!(ticks(&mut h, &mut t, 9, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 15, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 0, 12), WEAK_LEVEL - 1), [true]);
     }
 
     #[test]
