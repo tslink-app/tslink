@@ -87,12 +87,6 @@ describe('PhoneClock', () => {
     expect(c.offsetMs()).toBeNull();
   });
 
-  it('reset forgets everything', () => {
-    const c = new PhoneClock();
-    c.add(1000, 1010, 5_000_005_000);
-    c.reset();
-    expect(c.offsetMs()).toBeNull();
-  });
 });
 
 describe('frameDelayMs', () => {

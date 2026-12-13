@@ -128,10 +128,14 @@ Page -> phone:
   Sent before the first `layout` of a session and on every change.
 - `delay`: `{"t":"delay","p95":41.5}`, once a second while frames arrive: the
   worst pane's 95th percentile of capture-on-the-phone to decoded-on-the-page
-  time over the last second, in ms. When two of the last three reports are
-  above 35 ms the phone halves the share of skippable frames it sends (60 fps
-  down towards 30, never below: a frame less than 25 ms after the last one
-  sent is the only kind left out); below 25 ms it adds back a tenth a second.
+  time over the last second, in ms. The page only sends it once the phone has
+  put its clock in a ping echo (older phones close the session on unknown
+  messages). When two of the last three reports are above 35 ms, the phone
+  stops sending skippable frames (60 fps becomes 30); after two seconds, each
+  report under 25 ms adds back a tenth of them (about 3 fps); 25-35 ms holds.
+  A skippable frame is only left out if it comes less than 17.5 ms after the
+  last frame sent, so a 30 fps app or a lone update is never thinned, and one
+  that doesn't fit the send queue is dropped without waiting for a keyframe.
   Never forwarded to the app.
 - `layout`: the page decides pane sizes (main area = screen minus the app
   sidebar). Width and height must be even. The phone (re)creates one virtual
@@ -303,6 +307,10 @@ characters shown): the car hotspot's band, channel and width, and the
 phone's own Wi-Fi if it is on one, e.g. `car hotspot 5 GHz channel 40, 80 MHz
 · phone Wi-Fi 5 GHz channel 40 (same channel)`; the debug view shows it as
 `wifi`.
+
+`{"t":"fps","max":45}`: the phone changed how many frames a second it sends at
+most (30-60, after `delay` reports); a session starts at 60. The debug view
+shows it on the `rate` line.
 
 `pane.front` (optional): the app the phone put back on that pane (the last
 one launched there, e.g. after a reconnect or a new layout). A page that

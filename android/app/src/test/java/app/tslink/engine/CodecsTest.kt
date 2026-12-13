@@ -123,6 +123,12 @@ class CodecsTest {
         assertEquals(0, r.resets)
     }
 
+    @Test fun theRealTopLevelIsTriedFirst() {
+        val r = Run(refuseAbove = 99)
+        assertEquals(Codecs.TOP_LEVEL, r.go(Codecs.TOP_LEVEL))
+        assertEquals(listOf(Codecs.TOP_LEVEL), r.tried)
+    }
+
     @Test fun noLevels() {
         assertThrows(IllegalArgumentException::class.java) { Run(refuseAbove = 99).go(top = -1) }
     }
@@ -140,6 +146,8 @@ class CodecsTest {
         assertTrue(skippable("hevc", intArrayOf(0x46, 0x01), intArrayOf(0x00, 0x02)))
         assertFalse(skippable("hevc", intArrayOf(0x02, 0x01)))
         assertFalse(skippable("hevc", intArrayOf(0x00, 0x01)))
+        assertTrue(skippable("hevc", intArrayOf(0x04, 0x02)))
+        assertTrue(skippable("hevc", intArrayOf(0x00, 0x02), intArrayOf(0x00, 0x02)))
         assertFalse(skippable("hevc", intArrayOf(0x40, 0x01), intArrayOf(0x42, 0x01), intArrayOf(0x44, 0x01), intArrayOf(0x28, 0x01)))
     }
 

@@ -66,6 +66,7 @@ export type PhoneMsg =
   | { t: 'app-icons'; list: { pkg: string; ih: string; icon: string }[] }
   /** Battery and mobile signal for the sidebar; missing parts couldn't be read. */
   | { t: 'phone'; bat?: number; chg?: boolean; sig?: number; net?: string; link?: string }
+  | { t: 'fps'; max: number }
   /** What plays on the phone (or `none`). */
   | { t: 'media'; none?: boolean; pkg?: string; app?: string; title?: string; artist?: string; playing?: boolean; prev?: boolean; next?: boolean; art?: string }
   /** QR pairing: the real pairing code, for the car that showed the QR code. */
@@ -137,7 +138,6 @@ export interface PaneStats {
   stalls: number;
   delayP50: number | null;
   delayP95: number | null;
-  delayRecentP95: number | null;
 }
 
 export type FromWorker =
@@ -145,6 +145,7 @@ export type FromWorker =
   | { type: 'firstDraw'; pane: number }
   | { type: 'keyframe'; pane: number }
   | { type: 'stats'; stats: PaneStats }
+  | { type: 'delay'; p95: number | null }
   | { type: 'log'; text: string }
   /** A decode/configure failure (also counted in `errors`); main may fall back to H.264 on repeats. */
   | { type: 'decodeError'; pane: number; codec: Codec; text: string };
