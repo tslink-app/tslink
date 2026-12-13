@@ -114,7 +114,9 @@ class EngineService : IEngine.Stub() {
     private fun resyncApp() = toApp()?.invoke(JSONObject().put("t", "resync"))
 
     /** "stopped", or the engine's state plus the cert fingerprint the car page shows too. */
-    override fun status(): String = engine?.let { "${it.status} · cert ${it.fingerprint()}" } ?: "stopped"
+    override fun status(): String = engine?.let { e ->
+        "${e.status} · cert ${e.fingerprint()}" + Hotspot.link()?.let { " · link $it" }.orEmpty()
+    } ?: "stopped"
 
     @Synchronized
     override fun stop() {

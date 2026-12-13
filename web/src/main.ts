@@ -209,6 +209,7 @@ function send(m: PageMsg) {
 }
 
 let phoneName = '';
+let phoneLink = '';
 let rateKbps = 0;
 /** Set on each new session: the phone may have restarted with nothing on the pane. */
 let resumePending = false;
@@ -1025,6 +1026,7 @@ $('btn-back').addEventListener('click', () => {
 /** Battery and signal above the clock, like Android Auto's status bar. */
 function showPhoneStatus(m: Record<string, unknown>) {
   const s = parsePhoneStatus(m);
+  phoneLink = s.link;
   $('phone-status').hidden = s.battery === null && s.signal === null;
   const sig = $('signal');
   sig.hidden = s.signal === null;
@@ -1081,6 +1083,7 @@ function renderDebug() {
   lines.push(DEMO ? 'mode   demo' : `conn   ${lastStatus.s}${phoneName ? ` (${phoneName})` : ''}`);
   lines.push(`rtt    p50 ${ms(rtt.pct(0.5))}  p95 ${ms(rtt.pct(0.95))} ms`);
   if (rateKbps) lines.push(`rate   ${(rateKbps / 1000).toFixed(1)} Mbit/s target`);
+  if (phoneLink) lines.push(`wifi   ${phoneLink}`);
   for (const p of panes) {
     const s = p.stats;
     lines.push(`-- pane ${p.id}`);
@@ -1293,7 +1296,7 @@ if (DEMO) {
   setApps(demoApps());
   // Fake phone notifications through the real message path, for QA.
   for (const [ms, m] of demoNotifs()) setTimeout(() => onMessage(m), ms);
-  onMessage({ t: 'phone', bat: 76, chg: true, sig: 3, net: 'LTE' });
+  onMessage({ t: 'phone', bat: 76, chg: true, sig: 3, net: 'LTE', link: 'car hotspot 5 GHz channel 40, 80 MHz' });
   onMessage({ t: 'media', pkg: 'com.spotify.music', app: 'Spotify', title: 'Night Drive', artist: 'Demo Band', playing: true, prev: true, next: true });
   void startDemo(forwardFrame, (msg) => showStatus({ s: 'error', text: msg }));
 } else if (!settings.code) {

@@ -1,14 +1,14 @@
 import { describe as group, expect, it } from 'vitest';
-import { describe, parsePhoneStatus } from './phonestatus';
+import { describe, LINK_MAX, parsePhoneStatus } from './phonestatus';
 
 group('phone status', () => {
   it('reads the message', () => {
     const s = parsePhoneStatus({ t: 'phone', bat: 80, chg: true, sig: 3, net: 'LTE' });
-    expect(s).toEqual({ battery: 80, charging: true, signal: 3, network: 'LTE' });
+    expect(s).toEqual({ battery: 80, charging: true, signal: 3, network: 'LTE', link: '' });
     expect(describe(s)).toBe('Phone battery 80%, charging. Signal 3 of 4 bars, LTE');
   });
   it('rejects nonsense', () => {
-    expect(parsePhoneStatus({ bat: 300, sig: 9, net: '<b>', chg: 'yes' })).toEqual({ battery: null, charging: false, signal: null, network: '' });
+    expect(parsePhoneStatus({ bat: 300, sig: 9, net: '<b>', chg: 'yes' })).toEqual({ battery: null, charging: false, signal: null, network: '', link: '' });
   });
   it('no service', () => {
     expect(describe(parsePhoneStatus({ sig: -1, bat: 5 }))).toBe('Phone battery 5%. No mobile signal');
@@ -34,5 +34,11 @@ group('phone status', () => {
     // No service hides the network label.
     expect(describe(parsePhoneStatus({ sig: -1, net: 'LTE' }))).toBe('No mobile signal');
   });
+  it('reads the hotspot link, capped and single-line', () => {
+    const link = 'car hotspot 5 GHz channel 40, 80 MHz · phone Wi-Fi 5 GHz channel 40 (same channel)';
+    expect(parsePhoneStatus({ link }).link).toBe(link);
+    expect(parsePhoneStatus({ link: 'x'.repeat(500) }).link).toHaveLength(LINK_MAX);
+    expect(parsePhoneStatus({ link: 'a\nb' }).link).toBe('a b');
+    expect(parsePhoneStatus({ link: 5 }).link).toBe('');
+  });
 });
-

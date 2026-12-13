@@ -1,0 +1,64 @@
+package app.tslink.engine
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class HotspotLinkTest {
+    @Test fun channelsFromFrequencies() {
+        assertEquals(1, channelOf(2412))
+        assertEquals(11, channelOf(2462))
+        assertEquals(14, channelOf(2484))
+        assertEquals(36, channelOf(5180))
+        assertEquals(161, channelOf(5805))
+        assertEquals(1, channelOf(5955))
+        assertNull(channelOf(-1))
+        assertNull(channelOf(0))
+    }
+
+    @Test fun softApBandwidthConstantsToMegahertz() {
+        assertEquals(20, widthMhz(1))
+        assertEquals(20, widthMhz(2))
+        assertEquals(40, widthMhz(3))
+        assertEquals(80, widthMhz(4))
+        assertEquals(160, widthMhz(5))
+        assertEquals(160, widthMhz(6))
+        assertEquals(320, widthMhz(11))
+        assertEquals(0, widthMhz(0))
+    }
+
+    @Test fun noHotspotNoLabel() {
+        assertNull(linkLabel(emptyList(), wifiMhz = 5500))
+    }
+
+    @Test fun hotspotAloneWithThePhoneOffWifi() {
+        assertEquals("car hotspot 5 GHz channel 161, 80 MHz", linkLabel(listOf(ApInstance(5805, 80, 1)), wifiMhz = -1))
+    }
+
+    @Test fun phoneWifiOnAnotherChannelOrBand() {
+        assertEquals(
+            "car hotspot 2.4 GHz channel 11, 20 MHz · phone Wi-Fi 5 GHz channel 100",
+            linkLabel(listOf(ApInstance(2462, 20, 1)), wifiMhz = 5500),
+        )
+    }
+
+    @Test fun phoneWifiOnTheHotspotsChannel() {
+        assertEquals(
+            "car hotspot 5 GHz channel 40, 80 MHz · phone Wi-Fi 5 GHz channel 40 (same channel)",
+            linkLabel(listOf(ApInstance(5200, 80, 1)), wifiMhz = 5200),
+        )
+    }
+
+    @Test fun dualBandShowsOnlyTheSideTheCarJoined() {
+        val both = listOf(ApInstance(5200, 80, 0), ApInstance(2462, 20, 1))
+        assertEquals("car hotspot 2.4 GHz channel 11, 20 MHz", linkLabel(both, wifiMhz = -1))
+    }
+
+    @Test fun dualBandWithNobodyOnItShowsBothSides() {
+        val both = listOf(ApInstance(5200, 80, 0), ApInstance(2462, 20, 0))
+        assertEquals(
+            "car hotspot 5 GHz channel 40, 80 MHz + 2.4 GHz channel 11, 20 MHz",
+            linkLabel(both, wifiMhz = -1),
+        )
+    }
+}

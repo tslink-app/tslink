@@ -84,6 +84,7 @@ class MainActivity : Activity() {
     private lateinit var carTextView: TextView
     private lateinit var startStopButton: Button
     private lateinit var certView: TextView
+    private lateinit var linkView: TextView
     private var engine: IEngine? = null
     /** A bind is under way or done (cleared when the user stops the engine). */
     private var binding = false
@@ -296,6 +297,8 @@ class MainActivity : Activity() {
         more.addView(ui.button("Setup", primary = false) { startActivity(Intent(this, SetupActivity::class.java)) }, fullWidth(top = 8))
         more.addView(ui.button("Device check", primary = false) { deviceCheck() }, fullWidth(top = 8))
         more.addView(ui.button("Log", primary = false) { showLog() }, fullWidth(top = 8))
+        linkView = ui.line(size = 12f).apply { visibility = View.GONE }
+        more.addView(linkView, fullWidth(top = 8))
         certView = ui.line(size = 12f).apply { typeface = Typeface.MONOSPACE; visibility = View.GONE }
         more.addView(certView, fullWidth(top = 8))
         more.addView(ui.line("TSLink ${BuildConfig.VERSION_NAME}", size = 12f))
@@ -509,6 +512,9 @@ class MainActivity : Activity() {
         val cert = (lastStatus as? EngineStatus.Running)?.cert
         certView.text = "Certificate $cert (the car page's debug view shows the same)"
         certView.visibility = if (cert != null) View.VISIBLE else View.GONE
+        val link = (lastStatus as? EngineStatus.Running)?.link
+        linkView.text = link?.replaceFirstChar { it.uppercase() }
+        linkView.visibility = if (link != null) View.VISIBLE else View.GONE
     }
 
     private fun showMessage(s: String?, tone: Tone = Tone.INFO) {

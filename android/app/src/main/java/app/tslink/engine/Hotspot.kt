@@ -8,6 +8,7 @@ import android.os.IBinder
 import android.util.Log
 import java.lang.reflect.Proxy
 import java.net.NetworkInterface
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.TimeUnit
@@ -26,6 +27,51 @@ object Hotspot {
     private const val TAG = "tslink"
     private const val OFF_POLLS = 15
     private const val OFF_POLL_MS = 200L
+    private const val STATE_DISABLED = 11
+
+    private val instances = ConcurrentHashMap<String, ApInstance>()
+
+    private val watching by lazy {
+        runCatching {
+            val wm = Shell.context.getSystemService(WifiManager::class.java)
+            val cbClass = Class.forName("android.net.wifi.WifiManager\$SoftApCallback")
+            val cb = Proxy.newProxyInstance(cbClass.classLoader, arrayOf(cbClass)) { proxy, m, args ->
+                when {
+                    m.name == "hashCode" -> System.identityHashCode(proxy)
+                    m.name == "equals" -> proxy === args?.getOrNull(0)
+                    m.name == "toString" -> "tslink SoftApCallback"
+                    m.name == "onInfoChanged" && args?.getOrNull(0) is List<*> -> onInfo(args[0] as List<*>)
+                    m.name == "onConnectedClientsChanged" && args?.size == 2 -> onClients(args[0]!!, args[1] as List<*>)
+                    m.name == "onStateChanged" && args?.getOrNull(0) == STATE_DISABLED -> instances.clear()
+                    else -> null
+                }
+            }
+            WifiManager::class.java.getMethod("registerSoftApCallback", Executor::class.java, cbClass)
+                .invoke(wm, Executor { it.run() }, cb)
+        }.onFailure { Log.w(TAG, "hotspot info: ${Shell.cause(it)}") }.isSuccess
+    }
+
+    private fun idOf(info: Any) = info.javaClass.getMethod("getApInstanceIdentifier").invoke(info) as String? ?: ""
+
+    private fun onInfo(infos: List<*>) {
+        val now = infos.filterNotNull().associate { info ->
+            val mhz = info.javaClass.getMethod("getFrequency").invoke(info) as Int
+            val width = widthMhz(info.javaClass.getMethod("getBandwidth").invoke(info) as Int)
+            idOf(info) to ApInstance(mhz, width, instances[idOf(info)]?.clients ?: 0)
+        }
+        instances.keys.retainAll(now.keys)
+        instances.putAll(now)
+    }
+
+    private fun onClients(info: Any, clients: List<*>) {
+        instances.computeIfPresent(idOf(info)) { _, i -> i.copy(clients = clients.size) }
+    }
+
+    /** What the car hotspot runs on, and the phone's own Wi-Fi next to it; null with the hotspot off. */
+    fun link(): String? {
+        if (!watching) return null
+        return linkLabel(instances.values.toList(), phoneWifiMhz(Shell.context.getSystemService(WifiManager::class.java)))
+    }
 
     private fun manager(): Any {
         val sm = Class.forName("android.os.ServiceManager")
@@ -132,7 +178,46 @@ internal fun hotspotNeedsStart(on: Boolean, carUp: Boolean) = !(on && carUp)
 
 internal fun carHotspot5GhzChannel(sdk: Int, car: Boolean, phoneWifiMhz: Int): Int? = when {
     !car || sdk < 36 -> null
-    phoneWifiMhz in 5260..5720 -> null
-    phoneWifiMhz in 5150..5895 -> (phoneWifiMhz - 5000) / 5
+    phoneWifiMhz in RADAR_MHZ -> null
+    phoneWifiMhz in BAND_5_MHZ -> channelOf(phoneWifiMhz)
     else -> 0
+}
+
+private val BAND_24_MHZ = 2400..2500
+private val BAND_5_MHZ = 5150..5895
+private val RADAR_MHZ = 5260..5720
+
+internal data class ApInstance(val mhz: Int, val widthMhz: Int, val clients: Int)
+
+internal fun channelOf(mhz: Int): Int? = when {
+    mhz == 2484 -> 14
+    mhz in BAND_24_MHZ -> (mhz - 2407) / 5
+    mhz in BAND_5_MHZ -> (mhz - 5000) / 5
+    mhz in 5925..7125 -> (mhz - 5950) / 5
+    else -> null
+}
+
+private fun bandLabel(mhz: Int) = when (mhz) {
+    in BAND_24_MHZ -> "2.4 GHz"
+    in BAND_5_MHZ -> "5 GHz"
+    else -> "6 GHz"
+}
+
+internal fun widthMhz(softApBandwidth: Int) = when (softApBandwidth) {
+    1, 2 -> 20
+    3 -> 40
+    4 -> 80
+    5, 6 -> 160
+    11 -> 320
+    else -> 0
+}
+
+internal fun linkLabel(ap: List<ApInstance>, wifiMhz: Int): String? {
+    val used = ap.filter { it.clients > 0 }.ifEmpty { ap }.filter { channelOf(it.mhz) != null }
+    if (used.isEmpty()) return null
+    val hotspot = used.joinToString(" + ") { "${bandLabel(it.mhz)} channel ${channelOf(it.mhz)}, ${it.widthMhz} MHz" }
+    val wifi = channelOf(wifiMhz)?.let { ch ->
+        " · phone Wi-Fi ${bandLabel(wifiMhz)} channel $ch" + if (used.any { it.mhz == wifiMhz }) " (same channel)" else ""
+    }
+    return "car hotspot $hotspot${wifi.orEmpty()}"
 }
