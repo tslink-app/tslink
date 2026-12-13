@@ -7,7 +7,9 @@ the car's Bluetooth.
 
 ## New in 0.3.1
 
-- Dependency updates (build tools and libraries), no changes in behavior.
+- Fix: stopping TSLink or updating the app no longer crashes the phone engine
+  (drive log).
+- Dependency updates (build tools and libraries).
 
 ## New in 0.3.0
 
