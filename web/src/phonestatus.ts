@@ -37,7 +37,4 @@ export function describe(s: PhoneStatus): string {
   return parts.join('. ');
 }
 
-export const FULL_FPS = 60;
-export const WEAK_LINK_TOAST = 'Weak connection. The picture may be less smooth.';
-
-export const weakLinkStarts = (wasMax: number, max: number) => wasMax >= FULL_FPS && max < FULL_FPS;
+export const WEAK_LINK_TOAST = 'Weak connection. The picture may freeze or blur.';

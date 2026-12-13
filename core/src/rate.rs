@@ -16,7 +16,6 @@
 //! The output is a level in permille of the codec's maximum bitrate; the
 //! engine maps it to bits per second for the codec in use.
 
-use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 pub const MIN_LEVEL: u32 = 150;
@@ -129,85 +128,38 @@ impl RateControl {
     }
 }
 
-const TARGET_DELAY_MS: f64 = 35.0;
-const CLEAN_DELAY_MS: f64 = 25.0;
-const QUEUE_MS: f64 = 15.0;
-const CLEAN_QUEUE_MS: f64 = 7.5;
-const LATE_CEILING_MS: f64 = 60.0;
-const CLEAN_CEILING_MS: f64 = 50.0;
-const DELAY_FLOOR_WINDOW: Duration = Duration::from_secs(60);
-const FLOOR_REPORTS: usize = 120;
-const SHARE_STEP: f64 = 0.1;
-const HOLD_AFTER_CUT: Duration = Duration::from_secs(2);
-const INCREASE_EVERY: Duration = Duration::from_secs(1);
-
-const REPORTS: u32 = 3;
-const LATE_REPORTS: u32 = 2;
-const SKIP_WITHIN_US: u64 = 17_500;
-
-#[derive(Debug, Default)]
-struct PaneShare {
-    credit: f64,
-    last_sent_pts: Option<u64>,
-}
+const STALL_RTT: Duration = Duration::from_millis(150);
+pub const WEAK_LEVEL: u32 = 400;
+const WEAK_CLEARS_AFTER: Duration = Duration::from_secs(5);
+const STARTUP: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
-pub struct FrameShare {
-    share: f64,
-    late: u8,
-    recent: VecDeque<(Instant, f64)>,
-    last_cut: Option<Instant>,
-    last_increase: Instant,
-    panes: HashMap<u16, PaneShare>,
+pub struct LinkHealth {
+    started: Instant,
+    weak: bool,
+    last_bad: Option<Instant>,
 }
 
-impl FrameShare {
+impl LinkHealth {
     pub fn new(now: Instant) -> Self {
-        FrameShare { share: 1.0, late: 0, recent: VecDeque::new(), last_cut: None, last_increase: now, panes: HashMap::new() }
+        LinkHealth { started: now, weak: false, last_bad: None }
     }
 
-    pub fn max_fps(&self) -> u32 {
-        30 + (30.0 * self.share).round() as u32
+    pub fn weak(&self) -> bool {
+        self.weak
     }
 
-    pub fn admit(&mut self, pane: u16, pts_us: u64, skippable: bool) -> bool {
-        let share = self.share;
-        let p = self.panes.entry(pane).or_default();
-        let fast_source = p.last_sent_pts.is_some_and(|last| pts_us.saturating_sub(last) < SKIP_WITHIN_US);
-        if skippable && fast_source {
-            p.credit = (p.credit + share).min(2.0);
-            if p.credit < 1.0 {
-                return false;
-            }
-            p.credit -= 1.0;
+    pub fn tick(&mut self, now: Instant, s: &Sample, level: u32) -> Option<bool> {
+        let blurry = level < WEAK_LEVEL && s.sent >= MOVING_FRAMES;
+        let starting = now.duration_since(self.started) < STARTUP;
+        if !starting && (s.rtt >= STALL_RTT || blurry) {
+            self.last_bad = Some(now);
         }
-        p.last_sent_pts = Some(pts_us);
-        true
-    }
-
-    pub fn report(&mut self, now: Instant, delay_p95_ms: Option<f64>) -> Option<f64> {
-        let d = delay_p95_ms?;
-        let old = self.share;
-        self.recent.retain(|&(t, _)| now.duration_since(t) <= DELAY_FLOOR_WINDOW);
-        if self.recent.len() == FLOOR_REPORTS {
-            self.recent.pop_front();
-        }
-        self.recent.push_back((now, d));
-        let floor = self.recent.iter().map(|&(_, d)| d).fold(f64::INFINITY, f64::min);
-        let late = d > (floor + QUEUE_MS).clamp(TARGET_DELAY_MS, LATE_CEILING_MS);
-        self.late = ((self.late << 1) | late as u8) & ((1 << REPORTS) - 1);
-        if self.late.count_ones() >= LATE_REPORTS {
-            self.last_cut = Some(now);
-            self.late = 0;
-            self.share = 0.0;
-        } else if d < (floor + CLEAN_QUEUE_MS).clamp(CLEAN_DELAY_MS, CLEAN_CEILING_MS) {
-            let settled = self.last_cut.is_none_or(|t| now.duration_since(t) >= HOLD_AFTER_CUT);
-            if settled && now.duration_since(self.last_increase) >= INCREASE_EVERY {
-                self.last_increase = now;
-                self.share = (self.share + SHARE_STEP).min(1.0);
-            }
-        }
-        (self.share != old).then_some(self.share)
+        let weak = self.last_bad.is_some_and(|t| now.duration_since(t) < WEAK_CLEARS_AFTER);
+        (weak != self.weak).then(|| {
+            self.weak = weak;
+            weak
+        })
     }
 }
 
@@ -399,218 +351,69 @@ mod tests {
 }
 
 #[cfg(test)]
-mod frame_share_tests {
+mod link_health_tests {
     use super::*;
 
-    const SEC: Duration = Duration::from_secs(1);
-    const FRAME_60_US: u64 = 16_667;
+    const MS: Duration = Duration::from_millis(1);
 
-    fn at_30(fs: &mut FrameShare, t: Instant) {
-        fs.report(t - SEC, Some(10.0));
-        fs.report(t, Some(50.0));
-        assert_eq!(fs.report(t + SEC, Some(50.0)), Some(0.0));
+    fn sample(rtt_ms: u64, dropped: u32, sent: u32) -> Sample {
+        Sample { rtt: Duration::from_millis(rtt_ms), dropped, sent, queued: 0, queue_capacity: 6 }
     }
 
-    fn max_sent_gap_us(fs: &mut FrameShare, frame_times_us: &[u64]) -> u64 {
-        let mut last = frame_times_us[0];
-        fs.admit(0, last, false);
-        let mut gap = 0;
-        for (i, &t) in frame_times_us.iter().enumerate().skip(1) {
-            if fs.admit(0, t, i % 2 == 1) {
-                gap = gap.max(t - last);
-                last = t;
-            }
-        }
-        gap
-    }
-
-    #[test]
-    fn starts_sending_every_frame() {
-        let mut fs = FrameShare::new(Instant::now());
-        let times: Vec<u64> = (0..30).map(|i| 1_000_000 + i * FRAME_60_US).collect();
-        assert_eq!(max_sent_gap_us(&mut fs, &times), FRAME_60_US);
-    }
-
-    #[test]
-    fn one_late_second_is_a_wifi_stall_and_changes_nothing() {
+    fn started() -> (LinkHealth, Instant) {
         let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(10.0));
-        assert_eq!(fs.report(t + SEC, Some(90.0)), None);
-        assert_eq!(fs.report(t + SEC * 2, Some(30.0)), None);
-        assert_eq!(fs.report(t + SEC * 3, Some(90.0)), Some(0.0));
+        (LinkHealth::new(t), t + STARTUP)
     }
 
-    #[test]
-    fn sustained_late_reports_halve_60_fps_to_30() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        assert_eq!(fs.max_fps(), 60);
-        at_30(&mut fs, t + SEC);
-        assert_eq!(fs.max_fps(), 30);
-        fs.admit(0, 1_000_000, false);
-        let sent: Vec<bool> = (1..=6).map(|i| fs.admit(0, 1_000_000 + i * FRAME_60_US, i % 2 == 1)).collect();
-        assert_eq!(sent, [false, true, false, true, false, true]);
-    }
-
-    #[test]
-    fn slower_or_jittery_sources_never_go_below_30_fps() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        at_30(&mut fs, t + SEC);
-        let at_45: Vec<u64> = (0..45).map(|i| 1_000_000 + i * 22_222).collect();
-        assert!(max_sent_gap_us(&mut fs, &at_45) <= 33_400);
-        let mut fs = FrameShare::new(t);
-        at_30(&mut fs, t + SEC);
-        let missed_vsync: Vec<u64> = (0..60u64).map(|i| 3_000_000 + i * FRAME_60_US + if i >= 7 { FRAME_60_US } else { 0 }).collect();
-        assert!(max_sent_gap_us(&mut fs, &missed_vsync) <= 35_000);
-    }
-
-    #[test]
-    fn a_30_fps_source_or_a_lone_update_is_never_skipped() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        at_30(&mut fs, t + SEC);
-        fs.admit(0, 1_000_000, false);
-        assert!((1..=6).all(|i| fs.admit(0, 1_000_000 + i * 33_333, i % 2 == 1)));
-        assert!(fs.admit(0, 5_000_000, true));
-    }
-
-    #[test]
-    fn panes_keep_their_own_credit() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        at_30(&mut fs, t + SEC);
-        fs.report(t + SEC * 4, Some(10.0));
-        fs.report(t + SEC * 5, Some(10.0));
-        fs.report(t + SEC * 6, Some(10.0));
-        fs.report(t + SEC * 7, Some(10.0));
-        fs.report(t + SEC * 8, Some(10.0));
-        assert!((fs.share - 0.5).abs() < 1e-9);
-        fs.admit(0, 1_000_000, false);
-        fs.admit(1, 1_000_000, false);
-        let (a, b): (Vec<bool>, Vec<bool>) = (1..=4u64)
-            .map(|i| {
-                let pts = 1_000_000 + i * FRAME_60_US;
-                (fs.admit(0, pts, i % 2 == 1), fs.admit(1, pts, i % 2 == 1))
+    fn ticks(h: &mut LinkHealth, t: &mut Instant, n: u32, s: Sample, level: u32) -> Vec<bool> {
+        (0..n)
+            .filter_map(|_| {
+                *t += 200 * MS;
+                h.tick(*t, &s, level)
             })
-            .unzip();
-        assert_eq!(a, b);
-        assert_eq!(a.iter().filter(|s| **s).count(), 3);
+            .collect()
     }
 
     #[test]
-    fn climbs_back_a_step_per_clean_second_after_a_pause() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        at_30(&mut fs, t + SEC);
-        assert_eq!(fs.report(t + SEC * 3, Some(10.0)), None);
-        assert_eq!(fs.report(t + SEC * 4, Some(10.0)), Some(SHARE_STEP));
-        let mut now = t + SEC * 4;
-        for _ in 0..10 {
-            now += SEC;
-            fs.report(now, Some(10.0));
-        }
-        assert_eq!(fs.share, 1.0);
+    fn a_session_starting_up_is_not_weak() {
+        let t0 = Instant::now();
+        let (mut h, mut t) = (LinkHealth::new(t0), t0);
+        assert!(ticks(&mut h, &mut t, 9, sample(333, 0, 3), MAX_LEVEL).is_empty());
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(333, 0, 3), MAX_LEVEL), [true]);
     }
 
     #[test]
-    fn a_link_that_carries_only_part_of_60_fps_saws_between_30_and_its_limit() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(10.0));
-        let mut cuts = 0;
-        for i in 1..=60 {
-            let late = fs.share > 0.55;
-            if fs.report(t + SEC * i, Some(if late { 50.0 } else { 10.0 })) == Some(0.0) {
-                cuts += 1;
-            }
-            assert!(cuts == 0 || fs.share <= 0.7);
-        }
-        assert!((4..=8).contains(&cuts), "{cuts} cuts in a minute");
+    fn a_healthy_link_is_never_weak() {
+        let (mut h, mut t) = started();
+        assert!(ticks(&mut h, &mut t, 100, sample(5, 0, 12), MAX_LEVEL).is_empty());
+        assert!(!h.weak());
     }
 
     #[test]
-    fn holds_between_clean_and_late_and_without_frames() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        at_30(&mut fs, t + SEC);
-        assert_eq!(fs.report(t + SEC * 4, Some(30.0)), None);
-        assert_eq!(fs.report(t + SEC * 5, None), None);
-        assert_eq!(fs.report(t + SEC * 6, Some(30.0)), None);
-        assert_eq!(fs.share, 0.0);
+    fn a_stall_makes_it_weak_at_once_but_a_lone_overflow_does_not() {
+        let (mut h, mut t) = started();
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(150, 0, 0), MAX_LEVEL), [true]);
+        let (mut h, mut t) = started();
+        assert!(ticks(&mut h, &mut t, 1, sample(149, 0, 12), MAX_LEVEL).is_empty());
+        assert!(ticks(&mut h, &mut t, 1, sample(5, 1, 12), MAX_LEVEL).is_empty());
     }
 
     #[test]
-    fn a_slow_link_climbs_back_only_under_50_ms() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(55.0));
-        fs.report(t + SEC, Some(61.0));
-        assert_eq!(fs.report(t + SEC * 2, Some(61.0)), Some(0.0));
-        assert_eq!(fs.report(t + SEC * 4, Some(52.0)), None);
-        assert_eq!(fs.report(t + SEC * 5, Some(49.0)), Some(SHARE_STEP));
+    fn a_low_bitrate_counts_only_while_the_picture_moves() {
+        let (mut h, mut t) = started();
+        assert!(ticks(&mut h, &mut t, 50, sample(5, 0, 0), WEAK_LEVEL - 1).is_empty());
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 0, 12), WEAK_LEVEL - 1), [true]);
+        let (mut h, mut t) = started();
+        assert!(ticks(&mut h, &mut t, 50, sample(5, 0, 12), WEAK_LEVEL).is_empty());
     }
 
     #[test]
-    fn under_the_target_is_never_late() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(10.0));
-        for i in 1..=5 {
-            assert_eq!(fs.report(t + SEC * i, Some(34.0)), None);
-        }
-    }
-
-    #[test]
-    fn above_the_target_only_queueing_over_the_links_own_floor_is_late() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(28.0));
-        assert_eq!(fs.report(t + SEC, Some(41.0)), None);
-        assert_eq!(fs.report(t + SEC * 2, Some(42.0)), None);
-        assert_eq!(fs.report(t + SEC * 3, Some(44.0)), None);
-        assert_eq!(fs.report(t + SEC * 4, Some(45.0)), Some(0.0));
-    }
-
-    #[test]
-    fn the_floor_forgets_a_better_link_after_a_minute() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(10.0));
-        for i in 1..=61 {
-            fs.report(t + SEC * i, Some(30.0));
-        }
-        assert_eq!(fs.report(t + SEC * 62, Some(40.0)), None);
-        assert_eq!(fs.report(t + SEC * 63, Some(40.0)), None);
-        assert_eq!(fs.share, 1.0);
-    }
-
-    #[test]
-    fn a_link_queueing_from_the_first_report_is_still_cut() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(70.0));
-        assert_eq!(fs.report(t + SEC, Some(72.0)), Some(0.0));
-    }
-
-    #[test]
-    fn a_flood_of_reports_keeps_a_bounded_history() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        for i in 0..10_000 {
-            fs.report(t + Duration::from_micros(i), Some(20.0));
-        }
-        assert_eq!(fs.recent.len(), FLOOR_REPORTS);
-    }
-
-    #[test]
-    fn a_link_with_a_higher_floor_still_climbs_back() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        fs.report(t, Some(28.0));
-        fs.report(t + SEC, Some(50.0));
-        assert_eq!(fs.report(t + SEC * 2, Some(50.0)), Some(0.0));
-        assert_eq!(fs.report(t + SEC * 4, Some(34.0)), Some(SHARE_STEP));
+    fn clears_after_5_clean_seconds_and_a_new_stall_restarts_the_wait() {
+        let (mut h, mut t) = started();
+        ticks(&mut h, &mut t, 1, sample(800, 0, 0), MAX_LEVEL);
+        assert!(ticks(&mut h, &mut t, 20, sample(5, 0, 12), MAX_LEVEL).is_empty());
+        ticks(&mut h, &mut t, 1, sample(800, 0, 0), MAX_LEVEL);
+        assert!(ticks(&mut h, &mut t, 24, sample(5, 0, 12), MAX_LEVEL).is_empty());
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 0, 12), MAX_LEVEL), [false]);
     }
 }
