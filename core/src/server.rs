@@ -822,6 +822,7 @@ async fn handle_session(
         tokio::spawn(async move {
             let mut rc = RateControl::new(Instant::now());
             let mut health = LinkHealth::new(Instant::now());
+            let mut announced = false;
             let mut tick = tokio::time::interval(Duration::from_millis(200));
             let mut window = PerfWindow::default();
             loop {
@@ -861,9 +862,9 @@ async fn handle_session(
                 }
                 if let Some(weak) = health.tick(now, &sample, rc.level()) {
                     log::info!("link weak: {weak} ({sample:?}, level {})", rc.level());
-                    if let Some(c) = control {
-                        let _ = c.try_send(link_msg(weak));
-                    }
+                }
+                if health.weak() != announced && control.is_some_and(|c| c.try_send(link_msg(health.weak())).is_ok()) {
+                    announced = health.weak();
                 }
             }
         })

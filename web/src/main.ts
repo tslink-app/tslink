@@ -248,6 +248,7 @@ function onMessage(m: PhoneMsg) {
     case 'phone': showPhoneStatus(m as Record<string, unknown>); break;
     case 'rate': rateKbps = Number(m.kbps) || 0; break;
     case 'link': setWeakLink(m.weak === true); break;
+    case 'fps': setWeakLink(Number(m.max) < 60); break;
     case 'error': toast(`Phone: ${m.msg}`); break;
     case 'notif': {
       const n = sanitizeNotif(m);

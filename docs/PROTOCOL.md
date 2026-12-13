@@ -307,12 +307,15 @@ phone's own Wi-Fi if it is on one, e.g. `car hotspot 5 GHz channel 40, 80 MHz
 `wifi`.
 
 `{"t":"link","weak":true}`: the car link turned weak (`true`) or is fine again
-(`false`). Weak means a stall (a smoothed round trip of 150 ms or more) or,
-while the picture moves, a bitrate under 40% of the codec maximum; it clears
+(`false`). Weak means a stall (a smoothed round trip of 150 ms or more) or a
+bitrate under 40% of the codec maximum for 3 s of a moving picture; it clears
 after 5 s without either. A session starts fine, and its first 2 s (the link
 ramping up) never count. The page shows a short notice when it turns weak and
 a Wi-Fi icon by the clock until it clears; the debug view adds `link weak` to
 the `rate` line.
+
+Phones before 0.3.2 send `{"t":"fps","max":45}` instead (the frame rate they
+cut to on a slow link); the page treats a `max` under 60 as a weak link.
 
 `pane.front` (optional): the app the phone put back on that pane (the last
 one launched there, e.g. after a reconnect or a new layout). A page that
