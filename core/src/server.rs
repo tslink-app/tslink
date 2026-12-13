@@ -475,6 +475,12 @@ fn link_msg(weak: bool) -> String {
     serde_json::json!({ "t": "link", "weak": weak }).to_string()
 }
 
+fn announce_link(announced: &mut bool, weak: bool, try_send: impl FnOnce(String) -> bool) {
+    if weak != *announced && try_send(link_msg(weak)) {
+        *announced = weak;
+    }
+}
+
 const PAGE_PERF_KEYS: &[&str] = &["p95", "fps", "stalls", "dec", "phone", "first", "rest", "wait"];
 
 fn page_perf(msg: &str) -> serde_json::Map<String, serde_json::Value> {
@@ -863,9 +869,7 @@ async fn handle_session(
                 if let Some(weak) = health.tick(now, &sample, rc.level()) {
                     log::info!("link weak: {weak} ({sample:?}, level {})", rc.level());
                 }
-                if health.weak() != announced && control.is_some_and(|c| c.try_send(link_msg(health.weak())).is_ok()) {
-                    announced = health.weak();
-                }
+                announce_link(&mut announced, health.weak(), |m| control.is_some_and(|c| c.try_send(m).is_ok()));
             }
         })
     };
@@ -1049,6 +1053,24 @@ mod tests {
         assert!(validate_control(r#"{"t":"rm -rf"}"#).is_none());
         assert_eq!(validate_control(r#"{"t":"delay","p95":41.5}"#).map(|(_, k)| k), Some(Kind::Delay));
         assert_eq!(link_msg(true), r#"{"t":"link","weak":true}"#);
+    }
+
+    #[test]
+    fn a_link_change_the_control_queue_refused_is_sent_again_next_tick() {
+        let mut announced = false;
+        let mut sent = Vec::new();
+        announce_link(&mut announced, true, |_| false);
+        assert!(!announced);
+        announce_link(&mut announced, true, |m| {
+            sent.push(m);
+            true
+        });
+        announce_link(&mut announced, true, |m| {
+            sent.push(m);
+            true
+        });
+        assert!(announced);
+        assert_eq!(sent, [r#"{"t":"link","weak":true}"#]);
         assert!(validate_control("not json").is_none());
         assert!(validate_control(r#"["t"]"#).is_none());
         let deep = "[".repeat(10_000) + &"]".repeat(10_000);
