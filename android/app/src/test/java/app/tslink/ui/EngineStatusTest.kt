@@ -65,5 +65,9 @@ class EngineStatusTest {
             parse("car connected · cert ab12cd · link car hotspot 5 GHz channel 40, 80 MHz"),
         )
         assertEquals(Running("Waiting for car", "ab12cd", connected = false), parse("waiting for car · cert ab12cd"))
+        assertEquals(
+            Running("Running on 9.9.0.1:4433", "ab12cd", connected = false, link = "car hotspot 2.4 GHz channel 11, 20 MHz · phone Wi-Fi 5 GHz channel 100"),
+            parse("running on 9.9.0.1:4433 · cert ab12cd · link car hotspot 2.4 GHz channel 11, 20 MHz · phone Wi-Fi 5 GHz channel 100"),
+        )
     }
 }

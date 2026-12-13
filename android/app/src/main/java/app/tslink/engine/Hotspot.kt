@@ -93,9 +93,13 @@ object Hotspot {
         val tm = manager()
         val wm = Shell.context.getSystemService(WifiManager::class.java)
         val channel = carHotspot5GhzChannel(Build.VERSION.SDK_INT, car, phoneWifiMhz(wm))
+        if (car && channel == null) Log.i(TAG, "car hotspot: band left to Android (phone Wi-Fi ${phoneWifiMhz(wm)} MHz)")
         for (ch in fiveGhzAttempts(channel)) {
             val result = runCatching { startOnce(tm, car, fiveGhzConfig(wm, ch)) }.getOrElse { "failed: ${Shell.cause(it)}" }
-            if (result == "ok") return result
+            if (result == "ok") {
+                Log.i(TAG, "car hotspot on 5 GHz (channel ${if (ch == 0) "auto" else ch})")
+                return result
+            }
             Log.w(TAG, "5 GHz car hotspot (channel ${if (ch == 0) "auto" else ch}) refused ($result)")
         }
         return startOnce(tm, car, null)
