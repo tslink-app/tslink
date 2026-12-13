@@ -354,7 +354,7 @@ svg { fill: currentColor; }
 /* ---- phone battery and signal, above the clock ---- */
 #phone-status { display: grid; grid-template-columns: auto auto; align-items: center; justify-items: center; gap: 4px 6px; font-size: 15px; font-weight: 600; color: var(--muted); }
 #phone-status[hidden], #phone-status [hidden] { display: none; }
-#weak-link { padding: 2px 8px; border-radius: 10px; background: var(--warn); color: #000; font-size: 13px; font-weight: 700; white-space: nowrap; }
+#weak-link { width: 24px; height: 24px; fill: var(--warn); }
 #weak-link[hidden] { display: none; }
 #signal { display: flex; align-items: flex-end; gap: 2px; height: 16px; }
 #signal i { width: 4px; border-radius: 1px; background: #ffffff33; }
