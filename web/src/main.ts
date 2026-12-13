@@ -56,7 +56,7 @@ const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'modu
 worker.onerror = (e) => logLine(`worker error: ${e.message || 'failed to load'}`);
 const toWorker = (m: ToWorker, transfer: Transferable[] = []) => worker.postMessage(m, transfer);
 /** Video bytes (24-byte header + access unit) go to the worker untouched, transferred. */
-const forwardFrame = (buf: ArrayBuffer, firstMs = 0, atMs = 0) => toWorker({ type: 'frame', buf, firstMs, atMs }, [buf]);
+const forwardFrame = (buf: ArrayBuffer, firstMs: number, atMs: number) => toWorker({ type: 'frame', buf, firstMs, atMs }, [buf]);
 
 // ---------- panes ----------
 
@@ -1103,8 +1103,11 @@ function renderDebug() {
     lines.push(`fps    ${s.fps}  gap max ${s.maxGapMs ?? '-'} ms  stalls ${s.stalls}`);
     lines.push(`decode p50 ${ms(s.decodeP50)}  p95 ${ms(s.decodeP95)} ms  queue ${s.queue}`);
     lines.push(`delay  p50 ${ms(s.delayP50)}  p95 ${ms(s.delayP95)} ms  capture to decoded`);
-    lines.push(`  p50  phone ${ms(s.phoneP50)}  first byte ${ms(s.firstP50)}  rest ${ms(s.restP50)}  wait ${ms(s.waitP50)}  dec ${ms(s.decodeP50)}`);
-    lines.push(`  p95  phone ${ms(s.phoneP95)}  first byte ${ms(s.firstP95)}  rest ${ms(s.restP95)}  wait ${ms(s.waitP95)}  dec ${ms(s.decodeP95)}`);
+    for (const q of ['p50', 'p95'] as const) {
+      const st = s.stages;
+      const dec = q === 'p50' ? s.decodeP50 : s.decodeP95;
+      lines.push(`  ${q}  phone ${ms(st.phone[q])}  first byte ${ms(st.first[q])}  rest ${ms(st.rest[q])}  wait ${ms(st.wait[q])}  dec ${ms(dec)}`);
+    }
     lines.push(`drop   decoded ${s.droppedDecoded}  encoded ${s.droppedEncoded}  errors ${s.errors}`);
   }
   lines.push(`dpr    ${devicePixelRatio}  window ${innerWidth}x${innerHeight}`);
@@ -1310,7 +1313,7 @@ if (DEMO) {
   for (const [ms, m] of demoNotifs()) setTimeout(() => onMessage(m), ms);
   onMessage({ t: 'phone', bat: 76, chg: true, sig: 3, net: 'LTE', link: 'car hotspot 5 GHz channel 40, 80 MHz' });
   onMessage({ t: 'media', pkg: 'com.spotify.music', app: 'Spotify', title: 'Night Drive', artist: 'Demo Band', playing: true, prev: true, next: true });
-  void startDemo(forwardFrame, (msg) => showStatus({ s: 'error', text: msg }));
+  void startDemo((buf) => forwardFrame(buf, 0, 0), (msg) => showStatus({ s: 'error', text: msg }));
 } else if (!settings.code) {
   showStatus({ s: 'idle', text: 'Not paired' });
   showPairing(true); // first visit: the QR code (typing stays one tap away)

@@ -4,8 +4,8 @@
 
 import { codecString, spsBytes, type Codec } from './h26x';
 import {
-  FLAG_KEY, HEADER_LEN, KIND_VIDEO, parseHeader, parseHeaderPrefix,
-  type FromWorker, type PaneStats, type ToWorker,
+  FLAG_KEY, HEADER_LEN, KIND_VIDEO, parseHeader, parseHeaderPrefix, STAGES,
+  type FromWorker, type PaneStats, type Stage, type ToWorker,
 } from './protocol';
 import { Reorderer } from './reorder';
 import { delayReport, DrawGaps, frameDelayMs, frameStages, Samples, type ReceivedFrame } from './stats';
@@ -42,10 +42,7 @@ class PaneDecoder {
   private gaps = new DrawGaps();
   private decodeMs = new Samples(120);
   private delayMs = new Samples(120);
-  private phoneMs = new Samples(120);
-  private firstMs = new Samples(120);
-  private restMs = new Samples(120);
-  private waitMs = new Samples(120);
+  private stageMs = Object.fromEntries(STAGES.map((k) => [k, new Samples(120)])) as Record<Stage, Samples>;
   private droppedDecoded = 0;
   private errors = 0;
   private width = 0;
@@ -82,8 +79,9 @@ class PaneDecoder {
     const now = performance.now();
     this.decodeCalls.set(f.ptsUs, now);
     const st = frameStages(f, performance.timeOrigin + now, clockOffsetMs);
-    for (const [v, w] of [[st.phone, this.phoneMs], [st.first, this.firstMs], [st.rest, this.restMs], [st.wait, this.waitMs]] as const) {
-      if (v !== null) w.push(v);
+    for (const k of STAGES) {
+      const v = st[k];
+      if (v !== null) this.stageMs[k].push(v);
     }
     try {
       d.decode(new EncodedVideoChunk({ type: f.key ? 'key' : 'delta', timestamp: f.ptsUs, data: f.au }));
@@ -182,7 +180,11 @@ class PaneDecoder {
   reset() {
     this.seq.reset();
     this.gaps.reset();
-    for (const w of [this.delayMs, this.phoneMs, this.firstMs, this.restMs, this.waitMs, this.decodeMs]) w.clear();
+    this.clearWindows();
+  }
+
+  private clearWindows() {
+    for (const w of [this.delayMs, this.decodeMs, ...Object.values(this.stageMs)]) w.clear();
   }
 
   stats(): PaneStats {
@@ -193,14 +195,7 @@ class PaneDecoder {
       decodeP95: this.decodeMs.pct(0.95),
       delayP50: this.delayMs.pct(0.5),
       delayP95: this.delayMs.pct(0.95),
-      phoneP50: this.phoneMs.pct(0.5),
-      phoneP95: this.phoneMs.pct(0.95),
-      firstP50: this.firstMs.pct(0.5),
-      firstP95: this.firstMs.pct(0.95),
-      restP50: this.restMs.pct(0.5),
-      restP95: this.restMs.pct(0.95),
-      waitP50: this.waitMs.pct(0.5),
-      waitP95: this.waitMs.pct(0.95),
+      stages: Object.fromEntries(STAGES.map((k) => [k, { p50: this.stageMs[k].pct(0.5), p95: this.stageMs[k].pct(0.95) }])) as PaneStats['stages'],
       droppedDecoded: this.droppedDecoded,
       droppedEncoded: this.seq.dropped,
       codec: this.codecStr,
@@ -213,7 +208,7 @@ class PaneDecoder {
       stalls: this.gaps.stalls,
     };
     this.drawn = 0;
-    for (const w of [this.delayMs, this.phoneMs, this.firstMs, this.restMs, this.waitMs, this.decodeMs]) w.clear();
+    this.clearWindows();
     return s;
   }
 }
