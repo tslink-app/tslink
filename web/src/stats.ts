@@ -57,3 +57,30 @@ export class DrawGaps {
     this.maxGap = null;
   }
 }
+
+export const CLOCK_WINDOW_MS = 5000;
+const MAX_DELAY_MS = 10_000;
+
+export class PhoneClock {
+  private echoes: { sentMs: number; rttMs: number; offsetMs: number }[] = [];
+
+  add(sentMs: number, receivedMs: number, phoneUs: number): void {
+    const rttMs = receivedMs - sentMs;
+    if (phoneUs <= 0 || rttMs < 0) return;
+    this.echoes = this.echoes.filter((e) => e.sentMs > sentMs - CLOCK_WINDOW_MS);
+    this.echoes.push({ sentMs, rttMs, offsetMs: phoneUs / 1000 - (sentMs + rttMs / 2) });
+  }
+
+  offsetMs(): number | null {
+    if (!this.echoes.length) return null;
+    return this.echoes.reduce((best, e) => (e.rttMs < best.rttMs ? e : best)).offsetMs;
+  }
+
+  reset(): void { this.echoes = []; }
+}
+
+export function frameDelayMs(nowMs: number, offsetMs: number | null, ptsUs: number): number | null {
+  if (offsetMs === null) return null;
+  const d = nowMs + offsetMs - ptsUs / 1000;
+  return d >= 0 && d <= MAX_DELAY_MS ? d : null;
+}

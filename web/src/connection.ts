@@ -9,6 +9,7 @@ import type { Codec } from './h26x';
 import { LineSplitter } from './lines';
 import { PATH, PROTOCOL_VERSION, type PageMsg, type PaneLayout, type PhoneMsg } from './protocol';
 import { endpoint, type Settings } from './settings';
+import { PhoneClock } from './stats';
 
 export interface Status { s: 'idle' | 'connecting' | 'connected' | 'error'; text: string }
 
@@ -25,11 +26,13 @@ export interface ConnectionHooks {
   /** A video stream that ended with an error; `buf` holds whatever arrived. */
   onLost(buf: ArrayBuffer): void;
   onRtt(ms: number): void;
+  onClock?(offsetMs: number | null): void;
   /** Per-app size overrides, sent before the first layout so restored apps open right. */
   appSizes?(): AppSizes;
 }
 
 const PING_MS = 20;
+const CLOCK_PING_BYTES = 16;
 const READY_TIMEOUT_MS = 8000;
 const AUTH_STEP_TIMEOUT_MS = 5000;
 /** No ping echo for this long on an open session -> treat it as dead. */
@@ -212,9 +215,12 @@ export class Connection {
     // Datagram pings + echo reader.
     let lastPong = performance.now();
     const dw = wt.datagrams.writable.getWriter();
+    const clock = new PhoneClock();
+    let clockOffset: number | null = null;
+    this.hooks.onClock?.(null);
     const ping = window.setInterval(() => {
       if (!live()) return;
-      const b = new Uint8Array(8);
+      const b = new Uint8Array(CLOCK_PING_BYTES);
       new DataView(b.buffer).setFloat64(0, performance.now(), true);
       dw.write(b).catch(() => { /* closing */ });
     }, PING_MS);
@@ -224,11 +230,20 @@ export class Connection {
       for (;;) {
         const { value, done } = await r.read();
         if (done || !live()) return;
-        if (value.byteLength !== 8) continue;
+        if (value.byteLength !== 8 && value.byteLength !== CLOCK_PING_BYTES) continue;
         const now = performance.now();
         lastPong = now;
-        const t = new DataView(value.buffer, value.byteOffset, 8).getFloat64(0, true);
-        if (t > 0 && t <= now) this.hooks.onRtt(now - t);
+        const dv = new DataView(value.buffer, value.byteOffset, value.byteLength);
+        const t = dv.getFloat64(0, true);
+        if (!(t > 0 && t <= now)) continue;
+        this.hooks.onRtt(now - t);
+        if (value.byteLength !== CLOCK_PING_BYTES) continue;
+        clock.add(performance.timeOrigin + t, performance.timeOrigin + now, Number(dv.getBigUint64(8, true)));
+        const offset = clock.offsetMs();
+        if (offset !== clockOffset) {
+          clockOffset = offset;
+          this.hooks.onClock?.(offset);
+        }
       }
     })();
 

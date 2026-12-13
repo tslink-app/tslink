@@ -356,6 +356,22 @@ impl Backpressure {
 
 // ---------------------------------------------------------------- wire helpers
 
+pub(crate) fn echo_payload(ping: &[u8], phone_us: u64) -> Vec<u8> {
+    let mut echo = ping.to_vec();
+    if echo.len() == CLOCK_PING_LEN {
+        echo[8..].copy_from_slice(&phone_us.to_le_bytes());
+    }
+    echo
+}
+
+const CLOCK_PING_LEN: usize = 16;
+
+pub(crate) fn monotonic_us() -> u64 {
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+    ts.tv_sec as u64 * 1_000_000 + ts.tv_nsec as u64 / 1000
+}
+
 pub(crate) fn encode_header(flags: u8, pane: u16, seq: u32, pts_us: u64, send_us: u64) -> [u8; HEADER_LEN] {
     let mut h = [0u8; HEADER_LEN];
     h[0] = 1; // kind: video
@@ -786,7 +802,7 @@ async fn handle_session(
         let conn = conn.clone();
         tokio::spawn(async move {
             while let Ok(d) = conn.receive_datagram().await {
-                let _ = conn.send_datagram(d.payload());
+                let _ = conn.send_datagram(echo_payload(&d.payload(), monotonic_us()));
             }
         })
     };
@@ -874,6 +890,24 @@ async fn send_frames(conn: Arc<Connection>, mut rx: mpsc::Receiver<Frame>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clock_pings_get_the_phone_clock_and_others_echo_unchanged() {
+        let mut ping = [0u8; 16];
+        ping[..8].copy_from_slice(&1234.5f64.to_le_bytes());
+        let echo = echo_payload(&ping, 987_654_321);
+        assert_eq!(&echo[..8], &ping[..8]);
+        assert_eq!(u64::from_le_bytes(echo[8..].try_into().unwrap()), 987_654_321);
+        assert_eq!(echo_payload(&ping[..8], 5), &ping[..8]);
+        assert_eq!(echo_payload(&[1, 2, 3], 5), &[1, 2, 3]);
+    }
+
+    #[test]
+    fn monotonic_clock_moves_forward() {
+        let a = monotonic_us();
+        std::thread::sleep(Duration::from_millis(2));
+        assert!(monotonic_us() >= a + 2000);
+    }
 
     #[test]
     fn header_golden_vector() {

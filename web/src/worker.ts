@@ -8,7 +8,7 @@ import {
   type FromWorker, type PaneStats, type ToWorker,
 } from './protocol';
 import { Reorderer } from './reorder';
-import { DrawGaps, Samples } from './stats';
+import { DrawGaps, frameDelayMs, Samples } from './stats';
 
 const scope = self as unknown as {
   postMessage(m: FromWorker): void;
@@ -41,6 +41,7 @@ class PaneDecoder {
   private drawn = 0;
   private gaps = new DrawGaps();
   private decodeMs = new Samples(600);
+  private delayMs = new Samples(600);
   private droppedDecoded = 0;
   private errors = 0;
   private width = 0;
@@ -136,6 +137,8 @@ class PaneDecoder {
       this.decodeCalls.delete(frame.timestamp);
       this.decodeMs.push(performance.now() - t0);
     }
+    const delay = frameDelayMs(performance.timeOrigin + performance.now(), clockOffsetMs, frame.timestamp);
+    if (delay !== null) this.delayMs.push(delay);
     if (this.decodeCalls.size > 300) this.decodeCalls.clear(); // never leak on errors
     if (this.latest) { this.latest.close(); this.droppedDecoded++; }
     this.latest = frame;
@@ -170,6 +173,7 @@ class PaneDecoder {
   reset() {
     this.seq.reset();
     this.gaps.reset();
+    this.delayMs.clear();
   }
 
   stats(): PaneStats {
@@ -178,6 +182,8 @@ class PaneDecoder {
       fps: this.drawn,
       decodeP50: this.decodeMs.pct(0.5),
       decodeP95: this.decodeMs.pct(0.95),
+      delayP50: this.delayMs.pct(0.5),
+      delayP95: this.delayMs.pct(0.95),
       droppedDecoded: this.droppedDecoded,
       droppedEncoded: this.seq.dropped,
       codec: this.codecStr,
@@ -197,6 +203,7 @@ class PaneDecoder {
 // Draws run as a separate task (MessageChannel) after decoder outputs, so a
 // burst of outputs collapses into one draw of the newest frame.
 const drawQueue = new Set<PaneDecoder>();
+let clockOffsetMs: number | null = null;
 const drawChannel = new MessageChannel();
 const drawPort = drawChannel.port2;
 drawChannel.port1.onmessage = () => {
@@ -217,6 +224,7 @@ scope.onmessage = (e) => {
   switch (m.type) {
     case 'canvas': pane(m.pane).setCanvas(m.canvas); break;
     case 'reset': panes.forEach((p) => p.reset()); break;
+    case 'clock': clockOffsetMs = m.offsetMs; break;
     case 'pane': pane(m.pane).setFormat(m.w, m.h, m.codec); break;
     case 'frame': {
       const b = new Uint8Array(m.buf);
