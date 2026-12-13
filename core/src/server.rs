@@ -826,8 +826,9 @@ async fn handle_session(
     let rate = {
         let (conn, shared, listener) = (conn.clone(), shared.clone(), listener.clone());
         tokio::spawn(async move {
-            let mut rc = RateControl::new(Instant::now());
-            let mut health = LinkHealth::new(Instant::now());
+            let start = Instant::now();
+            let mut rc = RateControl::new(start);
+            let mut health = LinkHealth::new(start);
             let mut announced = false;
             let mut tick = tokio::time::interval(Duration::from_millis(200));
             let mut window = PerfWindow::default();
