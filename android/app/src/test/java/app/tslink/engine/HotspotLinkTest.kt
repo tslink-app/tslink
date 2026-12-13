@@ -74,4 +74,57 @@ class HotspotLinkTest {
         assertEquals(listOf(0), fiveGhzAttempts(0))
         assertEquals(listOf(40, 0), fiveGhzAttempts(40))
     }
+
+    @Test fun onlyTheCarHotspotOnAndroid16AndLaterAsksFor5Ghz() {
+        assertEquals(0, carHotspot5GhzChannel(sdk = 36, car = true, phoneWifiMhz = -1))
+        assertEquals(0, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = -1))
+        assertNull(carHotspot5GhzChannel(sdk = 35, car = true, phoneWifiMhz = -1))
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = false, phoneWifiMhz = -1))
+    }
+
+    @Test fun carHotspotSharesThePhonesOwn5GhzChannel() {
+        assertEquals(36, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5180))
+        assertEquals(40, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5200))
+        assertEquals(48, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5240))
+        assertEquals(149, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5745))
+        assertEquals(165, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5825))
+    }
+
+    @Test fun phoneOnARadarChannelLeavesTheBandToAndroid() {
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5260))
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5500))
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5720))
+    }
+
+    @Test fun phoneOn2Point4Or6GhzStillAsksForAny5GhzChannel() {
+        assertEquals(0, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 2437))
+        assertEquals(0, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5955))
+    }
+
+    @Test fun channelEdges() {
+        assertEquals(48, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5240))
+        assertEquals(173, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5865))
+        assertEquals(0, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5935))
+        assertNull(carHotspot5GhzChannel(sdk = 36, car = false, phoneWifiMhz = 5200))
+        assertNull(carHotspot5GhzChannel(sdk = 30, car = true, phoneWifiMhz = 5200))
+    }
+
+    @Test fun hotspotOn5GhzPhoneOn2Point4Or6Ghz() {
+        assertEquals(
+            "car hotspot 5 GHz channel 161, 80 MHz · phone Wi-Fi 2.4 GHz channel 6",
+            linkLabel(listOf(ApInstance(5805, 80, 1)), wifiMhz = 2437),
+        )
+        assertEquals(
+            "car hotspot 5 GHz channel 161, 80 MHz · phone Wi-Fi 6 GHz channel 5",
+            linkLabel(listOf(ApInstance(5805, 80, 1)), wifiMhz = 5975),
+        )
+    }
+
+    @Test fun phoneOnTheSideTheCarDidNotJoinIsNotTheSameChannel() {
+        val both = listOf(ApInstance(5200, 80, 0), ApInstance(2462, 20, 1))
+        assertEquals(
+            "car hotspot 2.4 GHz channel 11, 20 MHz · phone Wi-Fi 5 GHz channel 40",
+            linkLabel(both, wifiMhz = 5200),
+        )
+    }
 }
