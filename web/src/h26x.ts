@@ -1,4 +1,4 @@
-// Annex B H.264 / HEVC helpers (ported from spike/web/worker.js).
+// Annex B H.264 / HEVC helpers.
 
 export type Codec = 'h264' | 'hevc';
 

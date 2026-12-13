@@ -1,7 +1,7 @@
 //! Sender-side rate control that ignores random loss.
 //!
 //! QUIC's congestion controller treats Wi-Fi's random loss as congestion and
-//! collapses (see spike/docs/RESULTS.md). Video needs a different signal:
+//! collapses. Video needs a different signal:
 //! queueing. When the link can't carry the bitrate, frames back up in our
 //! send queue and RTT climbs above its floor; random loss does neither.
 //!

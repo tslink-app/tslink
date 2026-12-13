@@ -8,6 +8,4 @@ phone's apps in a car, so security reports are welcome.
 security problems.
 
 In scope: the engine (`android/`, `core/`), the car page (`web/`), the
-protocol (`docs/PROTOCOL.md`), and the release/deploy workflows. Useful
-context: the threat model notes in `docs/qa/*/notes.md` (security reviews per
-milestone).
+protocol (`docs/PROTOCOL.md`), and the release/deploy workflows.
