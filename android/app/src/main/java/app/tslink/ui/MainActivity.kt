@@ -509,12 +509,14 @@ class MainActivity : Activity() {
         }
         ui.stylePrimary(primaryButton, primary = v.primary != Primary.DISCONNECT)
         startStopButton.text = if (engineRunning) "Stop TSLink" else "Start TSLink"
-        val cert = (lastStatus as? EngineStatus.Running)?.cert
-        certView.text = "Certificate $cert (the car page's debug view shows the same)"
-        certView.visibility = if (cert != null) View.VISIBLE else View.GONE
-        val link = (lastStatus as? EngineStatus.Running)?.link
-        linkView.text = link?.replaceFirstChar { it.uppercase() }
-        linkView.visibility = if (link != null) View.VISIBLE else View.GONE
+        val running = lastStatus as? EngineStatus.Running
+        certView.show(running?.cert?.let { "Certificate $it (the car page's debug view shows the same)" })
+        linkView.show(running?.link?.replaceFirstChar { it.uppercase() })
+    }
+
+    private fun TextView.show(s: String?) {
+        text = s.orEmpty()
+        visibility = if (s != null) View.VISIBLE else View.GONE
     }
 
     private fun showMessage(s: String?, tone: Tone = Tone.INFO) {

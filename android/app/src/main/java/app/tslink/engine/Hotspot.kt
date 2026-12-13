@@ -36,13 +36,15 @@ object Hotspot {
             val wm = Shell.context.getSystemService(WifiManager::class.java)
             val cbClass = Class.forName("android.net.wifi.WifiManager\$SoftApCallback")
             val cb = Proxy.newProxyInstance(cbClass.classLoader, arrayOf(cbClass)) { proxy, m, args ->
+                val first = args?.getOrNull(0)
+                val second = args?.getOrNull(1)
                 when {
                     m.name == "hashCode" -> System.identityHashCode(proxy)
-                    m.name == "equals" -> proxy === args?.getOrNull(0)
+                    m.name == "equals" -> proxy === first
                     m.name == "toString" -> "tslink SoftApCallback"
-                    m.name == "onInfoChanged" && args?.getOrNull(0) is List<*> -> onInfo(args[0] as List<*>)
-                    m.name == "onConnectedClientsChanged" && args?.size == 2 -> onClients(args[0]!!, args[1] as List<*>)
-                    m.name == "onStateChanged" && stateOf(args?.getOrNull(0)) in STATES_OFF -> instances.clear()
+                    m.name == "onInfoChanged" && first is List<*> -> onInfo(first)
+                    m.name == "onConnectedClientsChanged" && first != null && second is List<*> -> onClients(first, second)
+                    m.name == "onStateChanged" && stateOf(first) in STATES_OFF -> instances.clear()
                     else -> null
                 }
             }
@@ -51,19 +53,20 @@ object Hotspot {
         }.onFailure { Log.w(TAG, "hotspot info: ${Shell.cause(it)}") }.isSuccess
     }
 
+    private fun Any.call(name: String): Any? = javaClass.getMethod(name).invoke(this)
+
     private fun stateOf(arg: Any?): Int? = when (arg) {
         is Int -> arg
         null -> null
-        else -> runCatching { arg.javaClass.getMethod("getState").invoke(arg) as Int }.getOrNull()
+        else -> runCatching { arg.call("getState") as Int }.getOrNull()
     }
 
-    private fun idOf(info: Any) = info.javaClass.getMethod("getApInstanceIdentifier").invoke(info) as String? ?: ""
+    private fun idOf(info: Any) = info.call("getApInstanceIdentifier") as String? ?: ""
 
     private fun onInfo(infos: List<*>) {
         val now = infos.filterNotNull().associate { info ->
-            val mhz = info.javaClass.getMethod("getFrequency").invoke(info) as Int
-            val width = widthMhz(info.javaClass.getMethod("getBandwidth").invoke(info) as Int)
-            idOf(info) to ApInstance(mhz, width, instances[idOf(info)]?.clients ?: 0)
+            val id = idOf(info)
+            id to ApInstance(info.call("getFrequency") as Int, widthMhz(info.call("getBandwidth") as Int), instances[id]?.clients ?: 0)
         }
         instances.keys.retainAll(now.keys)
         instances.putAll(now)
@@ -73,11 +76,10 @@ object Hotspot {
         instances.computeIfPresent(idOf(info)) { _, i -> i.copy(clients = clients.size) }
     }
 
-    /** What the car hotspot runs on, and the phone's own Wi-Fi next to it; null with the hotspot off. */
-    fun link(): String? {
+    fun link(): String? = runCatching {
         if (!watching || !carModeOn()) return null
-        return linkLabel(instances.values.toList(), phoneWifiMhz(Shell.context.getSystemService(WifiManager::class.java)))
-    }
+        linkLabel(instances.values.toList(), phoneWifiMhz(Shell.context.getSystemService(WifiManager::class.java)))
+    }.getOrNull()
 
     private fun manager(): Any {
         val sm = Class.forName("android.os.ServiceManager")
@@ -92,15 +94,17 @@ object Hotspot {
     fun start(car: Boolean): String {
         val tm = manager()
         val wm = Shell.context.getSystemService(WifiManager::class.java)
-        val channel = carHotspot5GhzChannel(Build.VERSION.SDK_INT, car, phoneWifiMhz(wm))
-        if (car && channel == null) Log.i(TAG, "car hotspot: band left to Android (phone Wi-Fi ${phoneWifiMhz(wm)} MHz)")
+        val wifiMhz = phoneWifiMhz(wm)
+        val channel = carHotspot5GhzChannel(Build.VERSION.SDK_INT, car, wifiMhz)
+        if (car && channel == null) Log.i(TAG, "car hotspot: band left to Android (phone Wi-Fi $wifiMhz MHz)")
         for (ch in fiveGhzAttempts(channel)) {
+            val name = if (ch == 0) "auto" else ch.toString()
             val result = runCatching { startOnce(tm, car, fiveGhzConfig(wm, ch)) }.getOrElse { "failed: ${Shell.cause(it)}" }
             if (result == "ok") {
-                Log.i(TAG, "car hotspot on 5 GHz (channel ${if (ch == 0) "auto" else ch})")
+                Log.i(TAG, "car hotspot on 5 GHz (channel $name)")
                 return result
             }
-            Log.w(TAG, "5 GHz car hotspot (channel ${if (ch == 0) "auto" else ch}) refused ($result)")
+            Log.w(TAG, "5 GHz car hotspot (channel $name) refused ($result)")
         }
         return startOnce(tm, car, null)
     }

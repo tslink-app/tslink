@@ -36,7 +36,7 @@ object PhoneStatus {
         } catch (e: Exception) {
             Log.d(TAG, "signal: $e")
         }
-        runCatching { Hotspot.link() }.getOrNull()?.let { m.put("link", it) }
+        Hotspot.link()?.let { m.put("link", it) }
         return m
     }
 
