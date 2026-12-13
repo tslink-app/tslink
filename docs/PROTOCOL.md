@@ -34,7 +34,7 @@ Phone (engine) <-> car page (Tesla browser) over WebTransport (HTTP/3, QUIC).
    | 2 | 2 | pane id (u16) |
    | 4 | 4 | seq (u32, per pane, starts at 0 per session) |
    | 8 | 8 | pts in microseconds (u64, encoder clock) |
-   | 16 | 8 | send time: when the phone wrote the frame to its stream, in microseconds on the same clock as pts (u64; older phones: since session start) |
+   | 16 | 8 | send time: when the phone's stream for the frame is open, just before writing, in microseconds on the same clock as pts (u64; older phones: since session start) |
    | 24 | .. | Annex B access unit (H.264 or HEVC per the `pane` message) |
 
    Keyframes start with SPS/PPS (and VPS for HEVC), so the decoder can be
@@ -130,12 +130,12 @@ Page -> phone:
   worst pane's 95th percentile of capture-on-the-phone to decoded-on-the-page
   time over the last second, in ms. The page only sends it once the phone has
   put its clock in a ping echo (older phones close the session on unknown
-  messages). A report is late when it is above 35 ms and more than 15 ms
-  above the lowest report of the last minute (the link's own floor: frames
-  are queueing, not just a slower link). When two of the last three reports
+  messages). A report is late when it is more than 15 ms above the lowest
+  report of the last minute (the link's own floor: frames are queueing, not
+  just a slower link), but always above 35 ms and from 60 ms on regardless. When two of the last three reports
   are late, the phone stops sending skippable frames (60 fps becomes 30);
-  after two seconds, each report under 25 ms or within 7.5 ms of the floor
-  adds back a tenth of them (about 3 fps); anything in between holds.
+  after two seconds, each report within 7.5 ms of the floor (at least 25 ms,
+  at most 50 ms) adds back a tenth of them (about 3 fps); anything in between holds.
   A skippable frame is only left out if it comes less than 17.5 ms after the
   last frame sent, so a 30 fps app or a lone update is never thinned, and one
   that doesn't fit the send queue is dropped without waiting for a keyframe.
