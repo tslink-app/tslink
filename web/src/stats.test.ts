@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, PhoneClock, STALL_MS } from './stats';
+import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, PhoneClock, phoneMs, STALL_MS } from './stats';
 
 const FRAME_MS = 1000 / 60;
 
@@ -110,5 +110,15 @@ describe('delayReport', () => {
   it('is null when no pane drew a frame', () => {
     expect(delayReport([null, null])).toBeNull();
     expect(delayReport([])).toBeNull();
+  });
+});
+
+describe('phoneMs', () => {
+  it('capture to written on the phone, same clock', () => {
+    expect(phoneMs(1_000_000, 1_009_500)).toBe(9.5);
+  });
+
+  it('an older phone sends time since session start: ignored', () => {
+    expect(phoneMs(5_000_000_000, 1_000)).toBeNull();
   });
 });

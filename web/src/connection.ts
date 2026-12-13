@@ -22,7 +22,7 @@ export interface ConnectionHooks {
   /** A new session is authenticated: seq numbers restart. Called before any frame of that session. */
   onSession(): void;
   /** A complete video stream. `buf` is owned by the receiver (transferable). */
-  onFrame(buf: ArrayBuffer): void;
+  onFrame(buf: ArrayBuffer, atMs: number): void;
   /** A video stream that ended with an error; `buf` holds whatever arrived. */
   onLost(buf: ArrayBuffer): void;
   onRtt(ms: number): void;
@@ -303,7 +303,7 @@ export class Connection {
       buf = out.buffer;
     }
     if (failed) this.hooks.onLost(buf);
-    else this.hooks.onFrame(buf);
+    else this.hooks.onFrame(buf, performance.timeOrigin + performance.now());
   }
 }
 

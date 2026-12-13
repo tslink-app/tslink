@@ -83,6 +83,11 @@ export function frameDelayMs(nowMs: number, offsetMs: number | null, ptsUs: numb
   return d >= 0 && d <= MAX_DELAY_MS ? d : null;
 }
 
+export function phoneMs(ptsUs: number, sendUs: number): number | null {
+  const d = (sendUs - ptsUs) / 1000;
+  return d >= 0 && d <= MAX_DELAY_MS ? d : null;
+}
+
 export function delayReport(paneP95s: (number | null)[]): number | null {
   const known = paneP95s.filter((v): v is number => v !== null);
   return known.length ? Math.round(Math.max(...known) * 10) / 10 : null;

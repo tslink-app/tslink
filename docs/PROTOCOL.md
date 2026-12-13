@@ -34,7 +34,7 @@ Phone (engine) <-> car page (Tesla browser) over WebTransport (HTTP/3, QUIC).
    | 2 | 2 | pane id (u16) |
    | 4 | 4 | seq (u32, per pane, starts at 0 per session) |
    | 8 | 8 | pts in microseconds (u64, encoder clock) |
-   | 16 | 8 | send time in microseconds since session start (u64, phone clock) |
+   | 16 | 8 | send time: when the phone wrote the frame to its stream, in microseconds on the same clock as pts (u64; older phones: since session start) |
    | 24 | .. | Annex B access unit (H.264 or HEVC per the `pane` message) |
 
    Keyframes start with SPS/PPS (and VPS for HEVC), so the decoder can be
