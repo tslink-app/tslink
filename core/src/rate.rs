@@ -131,35 +131,28 @@ impl RateControl {
 const STALL_RTT: Duration = Duration::from_millis(150);
 const WEAK_LEVEL: u32 = 400;
 const WEAK_CLEARS_AFTER: Duration = Duration::from_secs(5);
-const STARTUP: Duration = Duration::from_secs(2);
 const LOW_FOR: Duration = Duration::from_secs(3);
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct LinkHealth {
-    started: Instant,
     weak: bool,
     last_bad: Option<Instant>,
     low_since: Option<Instant>,
 }
 
 impl LinkHealth {
-    pub fn new(now: Instant) -> Self {
-        LinkHealth { started: now, weak: false, last_bad: None, low_since: None }
-    }
-
     pub fn weak(&self) -> bool {
         self.weak
     }
 
     pub fn tick(&mut self, now: Instant, s: &Sample, level: u32) -> Option<bool> {
-        let starting = now.duration_since(self.started) < STARTUP;
-        if !starting && level < WEAK_LEVEL && s.sent >= MOVING_FRAMES {
+        if level < WEAK_LEVEL && s.sent >= MOVING_FRAMES {
             self.low_since.get_or_insert(now);
         } else {
             self.low_since = None;
         }
         let blurry = self.low_since.is_some_and(|t| now.duration_since(t) >= LOW_FOR);
-        if !starting && (s.rtt >= STALL_RTT || blurry) {
+        if s.rtt >= STALL_RTT || blurry {
             self.last_bad = Some(now);
         }
         let weak = self.last_bad.is_some_and(|t| now.duration_since(t) < WEAK_CLEARS_AFTER);
@@ -175,6 +168,7 @@ mod tests {
     use super::*;
 
     const MS: Duration = Duration::from_millis(1);
+    const TICK: Duration = Duration::from_millis(200);
 
     fn clean(rtt_ms: u64) -> Sample {
         Sample { rtt: Duration::from_millis(rtt_ms), dropped: 0, sent: 12, queued: 0, queue_capacity: 6 }
@@ -183,7 +177,7 @@ mod tests {
     /// Run ticks every 200 ms for `secs` seconds.
     fn run(rc: &mut RateControl, t: &mut Instant, secs: u64, s: Sample) {
         for _ in 0..secs * 5 {
-            *t += 200 * MS;
+            *t += TICK;
             rc.tick(*t, s);
         }
     }
@@ -203,13 +197,13 @@ mod tests {
         let bad = Sample { dropped: 2, ..clean(5) };
         // Needs SUSTAINED congested ticks first.
         for _ in 0..SUSTAINED - 1 {
-            t += 200 * MS;
+            t += TICK;
             assert_eq!(rc.tick(t, bad), None);
         }
-        t += 200 * MS;
+        t += TICK;
         assert_eq!(rc.tick(t, bad), Some(START_LEVEL * 3 / 4));
         // Next decrease waits DECREASE_EVERY.
-        t += 200 * MS;
+        t += TICK;
         assert_eq!(rc.tick(t, bad), None);
         run(&mut rc, &mut t, 10, bad);
         assert_eq!(rc.level(), MIN_LEVEL);
@@ -245,7 +239,7 @@ mod tests {
         let mut rc = RateControl::new(t);
         let stall = Sample { rtt: 150 * MS, dropped: 3, sent: 4, queued: 6, queue_capacity: 6 };
         for i in 0..50 {
-            t += 200 * MS;
+            t += TICK;
             rc.tick(t, if i % 5 == 0 { stall } else { clean(5) });
         }
         assert!(rc.level() >= START_LEVEL, "level {}", rc.level());
@@ -275,7 +269,7 @@ mod tests {
         let mut rc = RateControl::starting_at(t, 400);
         let mut changes = Vec::new();
         for i in 1..=10 {
-            t += 200 * MS;
+            t += TICK;
             if let Some(l) = rc.tick(t, clean(5)) {
                 changes.push((i, l));
             }
@@ -289,17 +283,17 @@ mod tests {
         let mut t = Instant::now();
         let mut rc = RateControl::new(t);
         for _ in 0..4 {
-            t += 200 * MS;
+            t += TICK;
             rc.tick(t, clean(5));
         }
-        t += 200 * MS;
+        t += TICK;
         assert_eq!(rc.tick(t, Sample { dropped: 1, ..clean(5) }), None); // not sustained: no decrease
         // Clean again, but the clean second restarts from the bad tick.
         for _ in 0..4 {
-            t += 200 * MS;
+            t += TICK;
             assert_eq!(rc.tick(t, clean(5)), None);
         }
-        t += 200 * MS;
+        t += TICK;
         assert!(rc.tick(t, clean(5)).is_some());
     }
 
@@ -312,7 +306,7 @@ mod tests {
         let bad = Sample { dropped: 1, ..clean(5) };
         let mut changes = Vec::new();
         for s in [bad, bad, bad, bad, clean(5), clean(5), clean(5)] {
-            t += 200 * MS;
+            t += TICK;
             changes.push(rc.tick(t, s));
         }
         let first = START_LEVEL * 3 / 4;
@@ -336,7 +330,7 @@ mod tests {
         let mut rc = RateControl::new(t);
         run(&mut rc, &mut t, 2, clean(50));
         // One 10 ms sample lowers the floor at once: 50 ms is now queueing.
-        t += 200 * MS;
+        t += TICK;
         rc.tick(t, clean(10));
         let before = rc.level();
         run(&mut rc, &mut t, 1, clean(50));
@@ -356,82 +350,64 @@ mod tests {
         assert!(rc.level() > settled || rc.level() == MAX_LEVEL);
     }
 
-    fn sample(rtt_ms: u64, dropped: u32, sent: u32) -> Sample {
-        Sample { rtt: Duration::from_millis(rtt_ms), dropped, sent, queued: 0, queue_capacity: 6 }
+    fn sample(rtt_ms: u64, sent: u32) -> Sample {
+        Sample { sent, ..clean(rtt_ms) }
     }
 
     fn started() -> (LinkHealth, Instant) {
-        let t = Instant::now();
-        (LinkHealth::new(t), t + STARTUP)
+        (LinkHealth::default(), Instant::now())
     }
 
     fn ticks(h: &mut LinkHealth, t: &mut Instant, n: u32, s: Sample, level: u32) -> Vec<bool> {
         (0..n)
             .filter_map(|_| {
-                *t += 200 * MS;
+                *t += TICK;
                 h.tick(*t, &s, level)
             })
             .collect()
     }
 
     #[test]
-    fn a_session_starting_up_is_not_weak() {
-        let t0 = Instant::now();
-        let (mut h, mut t) = (LinkHealth::new(t0), t0);
-        assert!(ticks(&mut h, &mut t, 9, sample(333, 0, 3), MAX_LEVEL).is_empty());
-        assert_eq!(ticks(&mut h, &mut t, 1, sample(333, 0, 3), MAX_LEVEL), [true]);
-    }
-
-    #[test]
-    fn a_low_bitrate_while_starting_up_does_not_count_towards_the_3_s() {
-        let t0 = Instant::now();
-        let (mut h, mut t) = (LinkHealth::new(t0), t0);
-        assert!(ticks(&mut h, &mut t, 9, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
-        assert!(ticks(&mut h, &mut t, 15, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
-        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 0, 12), WEAK_LEVEL - 1), [true]);
-    }
-
-    #[test]
     fn a_healthy_link_is_never_weak() {
         let (mut h, mut t) = started();
-        assert!(ticks(&mut h, &mut t, 100, sample(5, 0, 12), MAX_LEVEL).is_empty());
+        assert!(ticks(&mut h, &mut t, 100, sample(5, 12), MAX_LEVEL).is_empty());
         assert!(!h.weak());
     }
 
     #[test]
     fn a_stall_makes_it_weak_at_once_but_a_lone_overflow_does_not() {
         let (mut h, mut t) = started();
-        assert_eq!(ticks(&mut h, &mut t, 1, sample(150, 0, 0), MAX_LEVEL), [true]);
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(150, 0), MAX_LEVEL), [true]);
         let (mut h, mut t) = started();
-        assert!(ticks(&mut h, &mut t, 1, sample(149, 0, 12), MAX_LEVEL).is_empty());
-        assert!(ticks(&mut h, &mut t, 1, sample(5, 1, 12), MAX_LEVEL).is_empty());
+        assert!(ticks(&mut h, &mut t, 1, sample(149, 12), MAX_LEVEL).is_empty());
+        assert!(ticks(&mut h, &mut t, 1, Sample { dropped: 1, ..clean(5) }, MAX_LEVEL).is_empty());
     }
 
     #[test]
     fn a_low_bitrate_counts_after_3_s_of_motion_at_it() {
         let (mut h, mut t) = started();
-        assert!(ticks(&mut h, &mut t, 50, sample(5, 0, 0), WEAK_LEVEL - 1).is_empty());
-        assert!(ticks(&mut h, &mut t, 15, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
-        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 0, 12), WEAK_LEVEL - 1), [true]);
+        assert!(ticks(&mut h, &mut t, 50, sample(5, 0), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 15, sample(5, 12), WEAK_LEVEL - 1).is_empty());
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 12), WEAK_LEVEL - 1), [true]);
         let (mut h, mut t) = started();
-        assert!(ticks(&mut h, &mut t, 50, sample(5, 0, 12), WEAK_LEVEL).is_empty());
+        assert!(ticks(&mut h, &mut t, 50, sample(5, 12), WEAK_LEVEL).is_empty());
     }
 
     #[test]
     fn a_still_screen_restarts_the_low_bitrate_wait() {
         let (mut h, mut t) = started();
-        assert!(ticks(&mut h, &mut t, 10, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
-        assert!(ticks(&mut h, &mut t, 1, sample(5, 0, 0), WEAK_LEVEL - 1).is_empty());
-        assert!(ticks(&mut h, &mut t, 10, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 10, sample(5, 12), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 1, sample(5, 0), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 10, sample(5, 12), WEAK_LEVEL - 1).is_empty());
     }
 
     #[test]
     fn clears_after_5_clean_seconds_and_a_new_stall_restarts_the_wait() {
         let (mut h, mut t) = started();
-        ticks(&mut h, &mut t, 1, sample(800, 0, 0), MAX_LEVEL);
-        assert!(ticks(&mut h, &mut t, 20, sample(5, 0, 12), MAX_LEVEL).is_empty());
-        ticks(&mut h, &mut t, 1, sample(800, 0, 0), MAX_LEVEL);
-        assert!(ticks(&mut h, &mut t, 24, sample(5, 0, 12), MAX_LEVEL).is_empty());
-        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 0, 12), MAX_LEVEL), [false]);
+        ticks(&mut h, &mut t, 1, sample(800, 0), MAX_LEVEL);
+        assert!(ticks(&mut h, &mut t, 20, sample(5, 12), MAX_LEVEL).is_empty());
+        ticks(&mut h, &mut t, 1, sample(800, 0), MAX_LEVEL);
+        assert!(ticks(&mut h, &mut t, 24, sample(5, 12), MAX_LEVEL).is_empty());
+        assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 12), MAX_LEVEL), [false]);
     }
 }

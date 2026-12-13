@@ -809,6 +809,7 @@ async fn handle_session(
     let (frame_tx, frame_rx) = mpsc::channel::<Frame>(QUEUE_FRAMES);
     let (ctl_tx, mut ctl_rx) = mpsc::channel::<String>(CONTROL_QUEUE);
     let queue_probe = frame_tx.clone();
+    let control = ctl_tx.clone();
     {
         let mut s = shared.lock().unwrap();
         s.failures.remove(&ip);
@@ -826,16 +827,15 @@ async fn handle_session(
     let rate = {
         let (conn, shared, listener) = (conn.clone(), shared.clone(), listener.clone());
         tokio::spawn(async move {
-            let start = Instant::now();
-            let mut rc = RateControl::new(start);
-            let mut health = LinkHealth::new(start);
+            let mut rc = RateControl::new(Instant::now());
+            let mut health = LinkHealth::default();
             let mut announced = false;
             let mut tick = tokio::time::interval(Duration::from_millis(200));
             let mut window = PerfWindow::default();
             loop {
                 tick.tick().await;
                 let rtt = conn.rtt();
-                let (dropped, sent, perf, control) = {
+                let (dropped, sent, perf) = {
                     let mut s = shared.lock().unwrap();
                     // Replaced: the counters and the encoder belong to the new
                     // session now (this task is aborted shortly).
@@ -849,7 +849,7 @@ async fn handle_session(
                     window.rtt_max = window.rtt_max.max(rtt);
                     window.ticks += 1;
                     let perf = (window.ticks == PERF_TICKS).then(|| perf_line(&window, rtt, rc.level(), health.weak(), &s.page_perf));
-                    (dropped, sent, perf, s.session.as_ref().map(|h| h.control.clone()))
+                    (dropped, sent, perf)
                 };
                 if let Some(line) = perf {
                     log::info!("perf {line}");
@@ -870,7 +870,7 @@ async fn handle_session(
                 if let Some(weak) = health.tick(now, &sample, rc.level()) {
                     log::info!("link weak: {weak} ({sample:?}, level {})", rc.level());
                 }
-                announce_link(&mut announced, health.weak(), |m| control.is_some_and(|c| c.try_send(m).is_ok()));
+                announce_link(&mut announced, health.weak(), |m| control.try_send(m).is_ok());
             }
         })
     };
