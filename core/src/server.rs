@@ -315,7 +315,7 @@ pub(crate) struct Backpressure {
 }
 
 impl Backpressure {
-    pub(crate) fn admit(&mut self, pane: u16, key: bool, now: Instant, try_send: impl FnOnce() -> Result<(), Queue>) -> Admit {
+    pub(crate) fn admit(&mut self, pane: u16, key: bool, skippable: bool, now: Instant, try_send: impl FnOnce() -> Result<(), Queue>) -> Admit {
         if !key && self.dropping.contains(&pane) {
             // Keep asking while waiting: the keyframe asked for may itself have
             // hit a full queue, or the encoder may have skipped the request.
@@ -333,6 +333,10 @@ impl Backpressure {
             }
             // The session is going away; asking for keyframes won't help.
             Err(Queue::Closed) => Admit::Dropped,
+            Err(Queue::Full) if skippable => {
+                self.overflows += 1;
+                Admit::Dropped
+            }
             Err(Queue::Full) => {
                 self.overflows += 1;
                 self.dropping.insert(pane);
@@ -659,11 +663,12 @@ impl Server {
             let mut guard = self.shared.lock().unwrap();
             let s = &mut *guard;
             let Some(session) = s.session.as_ref() else { return false };
-            if flags & FLAG_SKIPPABLE != 0 && !s.frame_share.admit() {
+            let skippable = flags & FLAG_SKIPPABLE != 0;
+            if !s.frame_share.admit(pane, pts_us, skippable) {
                 return true;
             }
             let frames = &session.frames;
-            s.backpressure.admit(pane, flags & FLAG_KEY != 0, Instant::now(), || {
+            s.backpressure.admit(pane, flags & FLAG_KEY != 0, skippable, Instant::now(), || {
                 frames.try_send(frame).map_err(|e| match e {
                     mpsc::error::TrySendError::Full(_) => Queue::Full,
                     mpsc::error::TrySendError::Closed(_) => Queue::Closed,
@@ -858,7 +863,10 @@ async fn handle_session(
             }
             if kind == Kind::Delay {
                 let p95 = delay_p95(&msg);
-                if let Some(share) = shared.lock().unwrap().frame_share.report(Instant::now(), p95) {
+                let mut s = shared.lock().unwrap();
+                if s.session.as_ref().is_some_and(|h| h.id == id)
+                    && let Some(share) = s.frame_share.report(Instant::now(), p95)
+                {
                     log::info!("skippable frame share {share:.2} (delay p95 {p95:?} ms)");
                 }
                 continue;
@@ -1088,18 +1096,29 @@ mod tests {
         #[test]
         fn passes_when_queue_has_room() {
             let mut b = Backpressure::default();
-            assert_eq!(b.admit(0, false, Instant::now(), ok), Admit::Sent);
+            assert_eq!(b.admit(0, false, false, Instant::now(), ok), Admit::Sent);
+        }
+
+        #[test]
+        fn a_skippable_frame_that_does_not_fit_is_just_dropped() {
+            let mut b = Backpressure::default();
+            let t0 = Instant::now();
+            let full = || Err(Queue::Full);
+            let ok = || Ok(());
+            assert_eq!(b.admit(0, false, true, t0, full), Admit::Dropped);
+            assert_eq!(b.overflows, 1);
+            assert_eq!(b.admit(0, false, false, t0, ok), Admit::Sent);
         }
 
         #[test]
         fn full_drops_until_keyframe() {
             let mut b = Backpressure::default();
             let t0 = Instant::now();
-            assert_eq!(b.admit(0, false, t0, full), Admit::DroppedNeedKeyframe);
-            assert_eq!(b.admit(0, false, t0, || panic!("must not send")), Admit::Dropped);
-            assert_eq!(b.admit(0, true, t0, full), Admit::Dropped); // keyframe that doesn't fit
-            assert_eq!(b.admit(0, true, t0, ok), Admit::Sent); // accepted keyframe clears
-            assert_eq!(b.admit(0, false, t0, ok), Admit::Sent);
+            assert_eq!(b.admit(0, false, false, t0, full), Admit::DroppedNeedKeyframe);
+            assert_eq!(b.admit(0, false, false, t0, || panic!("must not send")), Admit::Dropped);
+            assert_eq!(b.admit(0, true, false, t0, full), Admit::Dropped); // keyframe that doesn't fit
+            assert_eq!(b.admit(0, true, false, t0, ok), Admit::Sent); // accepted keyframe clears
+            assert_eq!(b.admit(0, false, false, t0, ok), Admit::Sent);
             // Only the two real overflows count, not the skipped frame.
             assert_eq!(b.overflows, 2);
         }
@@ -1108,9 +1127,9 @@ mod tests {
         fn keyframe_requests_are_rate_limited() {
             let mut b = Backpressure::default();
             let t0 = Instant::now();
-            assert_eq!(b.admit(0, false, t0, full), Admit::DroppedNeedKeyframe);
-            assert_eq!(b.admit(0, true, t0 + Duration::from_millis(249), full), Admit::Dropped);
-            assert_eq!(b.admit(0, true, t0 + Duration::from_millis(250), full), Admit::DroppedNeedKeyframe);
+            assert_eq!(b.admit(0, false, false, t0, full), Admit::DroppedNeedKeyframe);
+            assert_eq!(b.admit(0, true, false, t0 + Duration::from_millis(249), full), Admit::Dropped);
+            assert_eq!(b.admit(0, true, false, t0 + Duration::from_millis(250), full), Admit::DroppedNeedKeyframe);
         }
 
         #[test]
@@ -1118,10 +1137,10 @@ mod tests {
             // The first request's keyframe got lost: skipped frames ask again.
             let mut b = Backpressure::default();
             let t0 = Instant::now();
-            assert_eq!(b.admit(0, false, t0, full), Admit::DroppedNeedKeyframe);
-            assert_eq!(b.admit(0, false, t0 + Duration::from_millis(100), || panic!("must not send")), Admit::Dropped);
-            assert_eq!(b.admit(0, false, t0 + Duration::from_millis(260), || panic!("must not send")), Admit::DroppedNeedKeyframe);
-            assert_eq!(b.admit(0, false, t0 + Duration::from_millis(300), || panic!("must not send")), Admit::Dropped);
+            assert_eq!(b.admit(0, false, false, t0, full), Admit::DroppedNeedKeyframe);
+            assert_eq!(b.admit(0, false, false, t0 + Duration::from_millis(100), || panic!("must not send")), Admit::Dropped);
+            assert_eq!(b.admit(0, false, false, t0 + Duration::from_millis(260), || panic!("must not send")), Admit::DroppedNeedKeyframe);
+            assert_eq!(b.admit(0, false, false, t0 + Duration::from_millis(300), || panic!("must not send")), Admit::Dropped);
             // Skipped frames aren't overflows (rate control must not see them).
             assert_eq!(b.overflows, 1);
         }
@@ -1129,25 +1148,25 @@ mod tests {
         #[test]
         fn closed_queue_does_not_request_keyframes() {
             let mut b = Backpressure::default();
-            assert_eq!(b.admit(0, false, Instant::now(), closed), Admit::Dropped);
-            assert_eq!(b.admit(0, false, Instant::now(), ok), Admit::Sent);
+            assert_eq!(b.admit(0, false, false, Instant::now(), closed), Admit::Dropped);
+            assert_eq!(b.admit(0, false, false, Instant::now(), ok), Admit::Sent);
         }
 
         #[test]
         fn counters_count_accepted_frames_and_real_overflows_only() {
             let mut b = Backpressure::default();
             let t0 = Instant::now();
-            b.admit(0, true, t0, ok); // keyframes count as sent
-            b.admit(0, false, t0, ok);
+            b.admit(0, true, false, t0, ok); // keyframes count as sent
+            b.admit(0, false, false, t0, ok);
             assert_eq!((b.sent, b.overflows), (2, 0));
-            b.admit(0, false, t0, full); // overflow, starts dropping
-            b.admit(0, false, t0, ok); // skipped while waiting for a keyframe: neither
-            b.admit(1, false, t0, closed); // closing session: neither
+            b.admit(0, false, false, t0, full); // overflow, starts dropping
+            b.admit(0, false, false, t0, ok); // skipped while waiting for a keyframe: neither
+            b.admit(1, false, false, t0, closed); // closing session: neither
             assert_eq!((b.sent, b.overflows), (2, 1));
             // Rate-limited keyframe requests still count every overflow.
-            b.admit(0, true, t0, full);
+            b.admit(0, true, false, t0, full);
             assert_eq!(b.overflows, 2);
-            b.admit(0, true, t0, ok);
+            b.admit(0, true, false, t0, ok);
             assert_eq!(b.sent, 3);
         }
 
@@ -1155,23 +1174,23 @@ mod tests {
         fn reset_clears_counters_and_keyframe_request_timer() {
             let mut b = Backpressure::default();
             let t0 = Instant::now();
-            b.admit(0, false, t0, ok);
-            assert_eq!(b.admit(0, false, t0, full), Admit::DroppedNeedKeyframe);
+            b.admit(0, false, false, t0, ok);
+            assert_eq!(b.admit(0, false, false, t0, full), Admit::DroppedNeedKeyframe);
             b.reset();
             assert_eq!((b.sent, b.overflows), (0, 0));
             // A new session asks for a keyframe at once, not 250 ms later.
-            assert_eq!(b.admit(0, false, t0, full), Admit::DroppedNeedKeyframe);
+            assert_eq!(b.admit(0, false, false, t0, full), Admit::DroppedNeedKeyframe);
         }
 
         #[test]
         fn panes_are_independent_and_reset_clears() {
             let mut b = Backpressure::default();
             let t0 = Instant::now();
-            b.admit(1, false, t0, full);
-            assert_eq!(b.admit(0, false, t0, ok), Admit::Sent);
-            assert_eq!(b.admit(1, false, t0, ok), Admit::Dropped);
+            b.admit(1, false, false, t0, full);
+            assert_eq!(b.admit(0, false, false, t0, ok), Admit::Sent);
+            assert_eq!(b.admit(1, false, false, t0, ok), Admit::Dropped);
             b.reset();
-            assert_eq!(b.admit(1, false, t0, ok), Admit::Sent);
+            assert_eq!(b.admit(1, false, false, t0, ok), Admit::Sent);
         }
     }
 }

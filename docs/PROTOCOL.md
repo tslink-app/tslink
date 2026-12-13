@@ -128,9 +128,11 @@ Page -> phone:
   Sent before the first `layout` of a session and on every change.
 - `delay`: `{"t":"delay","p95":41.5}`, once a second while frames arrive: the
   worst pane's 95th percentile of capture-on-the-phone to decoded-on-the-page
-  time over the last second, in ms. Above 35 ms the phone halves the share of
-  skippable frames it sends (60 fps down towards 30); below 25 ms it adds back
-  a tenth a second. Never forwarded to the app.
+  time over the last second, in ms. When two of the last three reports are
+  above 35 ms the phone halves the share of skippable frames it sends (60 fps
+  down towards 30, never below: a frame less than 25 ms after the last one
+  sent is the only kind left out); below 25 ms it adds back a tenth a second.
+  Never forwarded to the app.
 - `layout`: the page decides pane sizes (main area = screen minus the app
   sidebar). Width and height must be even. The phone (re)creates one virtual
   display + encoder per pane.

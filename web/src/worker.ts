@@ -178,6 +178,7 @@ class PaneDecoder {
     this.seq.reset();
     this.gaps.reset();
     this.delayMs.clear();
+    this.recentDelayMs.clear();
   }
 
   stats(): PaneStats {
