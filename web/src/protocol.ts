@@ -113,6 +113,7 @@ export type ToWorker =
   | { type: 'lost'; buf: ArrayBuffer }
   /** New session: seq restarts at 0, wait for a keyframe. */
   | { type: 'reset' }
+  | { type: 'clock'; offsetMs: number | null }
   /** Phone announced the pane's video format (after layout changes). */
   | { type: 'pane'; pane: number; w: number; h: number; codec: Codec };
 
@@ -133,6 +134,8 @@ export interface PaneStats {
   maxGapMs: number | null;
   /** Freezes since the session started: frames drawn more than STALL_MS later than their phone timestamps say (a still screen sends nothing and doesn't count). */
   stalls: number;
+  delayP50: number | null;
+  delayP95: number | null;
 }
 
 export type FromWorker =

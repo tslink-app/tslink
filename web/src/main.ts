@@ -197,6 +197,7 @@ const conn = new Connection({
   onFrame: forwardFrame,
   onLost: (buf) => toWorker({ type: 'lost', buf }, [buf]),
   onRtt: (ms) => rtt.push(ms),
+  onClock: (offsetMs) => toWorker({ type: 'clock', offsetMs }),
   appSizes: () => appSizes,
 });
 
@@ -1093,6 +1094,7 @@ function renderDebug() {
     lines.push(`codec  ${s.codec ?? '-'}${s.waitingKey ? '  (waiting for keyframe)' : ''}`);
     lines.push(`fps    ${s.fps}  gap max ${s.maxGapMs ?? '-'} ms  stalls ${s.stalls}`);
     lines.push(`decode p50 ${ms(s.decodeP50)}  p95 ${ms(s.decodeP95)} ms  queue ${s.queue}`);
+    lines.push(`delay  p50 ${ms(s.delayP50)}  p95 ${ms(s.delayP95)} ms  capture to decoded`);
     lines.push(`drop   decoded ${s.droppedDecoded}  encoded ${s.droppedEncoded}  errors ${s.errors}`);
   }
   lines.push(`dpr    ${devicePixelRatio}  window ${innerWidth}x${innerHeight}`);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DrawGaps, STALL_MS } from './stats';
+import { CLOCK_WINDOW_MS, DrawGaps, frameDelayMs, PhoneClock, STALL_MS } from './stats';
 
 const FRAME_MS = 1000 / 60;
 
@@ -57,5 +57,53 @@ describe('DrawGaps', () => {
     g.draw(2000, 0);
     g.draw(2000 + FRAME_MS, FRAME_MS * 1000);
     expect(g.stalls).toBe(0);
+  });
+});
+
+describe('PhoneClock', () => {
+  it('has no offset before the first clock echo', () => {
+    expect(new PhoneClock().offsetMs()).toBeNull();
+  });
+
+  it('maps the phone clock to the car clock from the fastest echo', () => {
+    const c = new PhoneClock();
+    c.add(1000, 1010, 5_000_005_000);
+    c.add(1100, 1102, 5_000_100_001);
+    c.add(1200, 1240, 5_000_220_000);
+    expect(c.offsetMs()).toBeCloseTo(5_000_100.001 - 1101, 6);
+  });
+
+  it('forgets echoes older than the window', () => {
+    const c = new PhoneClock();
+    c.add(1000, 1001, 5_000_000_500);
+    c.add(1000 + CLOCK_WINDOW_MS + 100, 1000 + CLOCK_WINDOW_MS + 110, 6_000_000_000);
+    expect(c.offsetMs()).toBeCloseTo(6_000_000 - (1000 + CLOCK_WINDOW_MS + 105), 6);
+  });
+
+  it('ignores echoes without a phone clock or arriving before they were sent', () => {
+    const c = new PhoneClock();
+    c.add(1000, 1010, 0);
+    c.add(1000, 990, 5_000_000_000);
+    expect(c.offsetMs()).toBeNull();
+  });
+
+  it('reset forgets everything', () => {
+    const c = new PhoneClock();
+    c.add(1000, 1010, 5_000_005_000);
+    c.reset();
+    expect(c.offsetMs()).toBeNull();
+  });
+});
+
+describe('frameDelayMs', () => {
+  it('is the time from capture on the phone to now on the car', () => {
+    const offset = 5_000_000 - 1000;
+    expect(frameDelayMs(1030, offset, 4_999_990_000)).toBeCloseTo(40, 6);
+  });
+
+  it('is null without a clock or when out of range', () => {
+    expect(frameDelayMs(1030, null, 4_999_990_000)).toBeNull();
+    expect(frameDelayMs(1030, 5_000_000 - 1000, 5_000_100_000)).toBeNull();
+    expect(frameDelayMs(1030, 5_000_000 - 1000, 4_000_000_000)).toBeNull();
   });
 });

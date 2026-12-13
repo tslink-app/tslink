@@ -1493,6 +1493,7 @@ dependencies = [
  "base64 0.23.1",
  "hex",
  "jni",
+ "libc",
  "log",
  "p256",
  "ring",
