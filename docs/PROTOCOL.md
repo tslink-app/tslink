@@ -130,9 +130,12 @@ Page -> phone:
   worst pane's 95th percentile of capture-on-the-phone to decoded-on-the-page
   time over the last second, in ms. The page only sends it once the phone has
   put its clock in a ping echo (older phones close the session on unknown
-  messages). When two of the last three reports are above 35 ms, the phone
-  stops sending skippable frames (60 fps becomes 30); after two seconds, each
-  report under 25 ms adds back a tenth of them (about 3 fps); 25-35 ms holds.
+  messages). A report is late when it is above 35 ms and more than 15 ms
+  above the lowest report of the last minute (the link's own floor: frames
+  are queueing, not just a slower link). When two of the last three reports
+  are late, the phone stops sending skippable frames (60 fps becomes 30);
+  after two seconds, each report under 25 ms or within 7.5 ms of the floor
+  adds back a tenth of them (about 3 fps); anything in between holds.
   A skippable frame is only left out if it comes less than 17.5 ms after the
   last frame sent, so a 30 fps app or a lone update is never thinned, and one
   that doesn't fit the send queue is dropped without waiting for a keyframe.

@@ -110,7 +110,7 @@ export type PageMsg =
 
 export type ToWorker =
   | { type: 'canvas'; pane: number; canvas: OffscreenCanvas }
-  | { type: 'frame'; buf: ArrayBuffer; atMs: number }
+  | { type: 'frame'; buf: ArrayBuffer; firstMs: number; atMs: number }
   /** Stream ended early; the header (if it arrived) tells which seq is lost. */
   | { type: 'lost'; buf: ArrayBuffer }
   /** New session: seq restarts at 0, wait for a keyframe. */
@@ -140,8 +140,10 @@ export interface PaneStats {
   delayP95: number | null;
   phoneP50: number | null;
   phoneP95: number | null;
-  netP50: number | null;
-  netP95: number | null;
+  firstP50: number | null;
+  firstP95: number | null;
+  restP50: number | null;
+  restP95: number | null;
   waitP50: number | null;
   waitP95: number | null;
 }
