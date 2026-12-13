@@ -11,7 +11,7 @@ import org.json.JSONObject
  */
 object PhoneStatus {
 
-    /** `{"t":"phone","bat":0-100,"chg":bool,"sig":0-4 or -1,"net":"5G"|"LTE"|...}`; parts that can't be read are left out. */
+    /** `{"t":"phone","bat":0-100,"chg":bool,"sig":0-4 or -1,"net":"5G"|"LTE"|...,"link":"car hotspot 5 GHz channel 40, 80 MHz"}`; parts that can't be read are left out. */
     // READ_PHONE_STATE: the engine runs as the shell, which holds it; failures are caught.
     @android.annotation.SuppressLint("MissingPermission")
     fun read(): JSONObject {
@@ -36,6 +36,7 @@ object PhoneStatus {
         } catch (e: Exception) {
             Log.d(TAG, "signal: $e")
         }
+        runCatching { Hotspot.link() }.getOrNull()?.let { m.put("link", it) }
         return m
     }
 

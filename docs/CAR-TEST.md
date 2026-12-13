@@ -39,6 +39,10 @@ car's Bluetooth, as usual.
    is on"). Don't use the system hotspot toggle: that one uses a private
    subnet the car browser refuses.
 9. Tesla Wi-Fi: join the phone's hotspot (not home Wi-Fi). The car's IP should be 9.9.0.2.
+   On Android 16+ the car hotspot is 5 GHz only: the Tesla's Wi-Fi diagnostics
+   should show a 5 GHz channel (36-48 or 149-165), and the debug overlay's
+   `wifi` line the same. 2.4 GHz there means the phone's own Wi-Fi is on a
+   channel the hotspot can't share (52-144).
 10. Tesla browser: `https://tslink.app/?debug=1`. The page shows a QR code.
     In TSLink tap "Pair a car (scan QR)" and scan it; the page says "Paired"
     and connects within a few seconds. Backup: "Type the code instead" and
@@ -81,6 +85,7 @@ What the car's message means:
 | Opening handshake failed | Wrong code (compare the cert fingerprints), engine not running, or car IP not 9.9.0.x |
 | Connected but black, errors rising | HEVC trouble: the page switches to H.264 by itself; or reload with `?codec=h264` |
 | Picture frozen | Note what happened just before (lock, idle, network); share the engine log |
+| Stutter, overlay rtt p95 in the hundreds of ms | Check the overlay's `wifi` line: 2.4 GHz, or the phone on another Wi-Fi channel, slows the car link |
 
 ## Known limits
 

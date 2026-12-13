@@ -1,4 +1,4 @@
-// Phone battery and signal for the sidebar (the `phone` message).
+// Phone battery and signal for the sidebar, and the hotspot link for the debug view (the `phone` message).
 
 export interface PhoneStatus {
   /** 0-100, or null if unknown. */
@@ -8,7 +8,11 @@ export interface PhoneStatus {
   signal: number | null;
   /** "5G", "LTE", "3G", "2G" or "". */
   network: string;
+  /** Car hotspot band and channel, and the phone's own Wi-Fi; "" unknown. */
+  link: string;
 }
+
+export const LINK_MAX = 160;
 
 const NETWORKS = new Set(['5G', 'LTE', '3G', '2G']);
 
@@ -20,6 +24,7 @@ export function parsePhoneStatus(m: Record<string, unknown>): PhoneStatus {
     charging: m.chg === true,
     signal: sig,
     network: typeof m.net === 'string' && NETWORKS.has(m.net) ? m.net : '',
+    link: typeof m.link === 'string' ? m.link.replace(/\s+/g, ' ').slice(0, LINK_MAX) : '',
   };
 }
 

@@ -58,4 +58,12 @@ class EngineStatusTest {
         assertFalse(EngineStatus.isError("denied?"))
         assertFalse(EngineStatus.isError("ok"))
     }
+
+    @Test fun linkAfterTheCertificate() {
+        assertEquals(
+            Running("Car connected", "ab12cd", connected = true, link = "car hotspot 5 GHz channel 40, 80 MHz"),
+            parse("car connected · cert ab12cd · link car hotspot 5 GHz channel 40, 80 MHz"),
+        )
+        assertEquals(Running("Waiting for car", "ab12cd", connected = false), parse("waiting for car · cert ab12cd"))
+    }
 }

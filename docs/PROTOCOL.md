@@ -283,12 +283,16 @@ with its notification access); without notification access nothing is sent.
 Phone to car after `hello`, then whenever it changes (checked every 10 s):
 
 ```
-{"t":"phone","bat":76,"chg":true,"sig":3,"net":"LTE"}
+{"t":"phone","bat":76,"chg":true,"sig":3,"net":"LTE","link":"car hotspot 5 GHz channel 40, 80 MHz"}
 ```
 
 `bat` 0-100, `chg` charging, `sig` signal bars 0-4 (-1: no service), `net`
 one of `5G`, `LTE`, `3G`, `2G` or empty. Parts the phone can't read are left
-out. The page shows them above the sidebar clock.
+out. The page shows them above the sidebar clock. `link` (text, at most 160
+characters shown): the car hotspot's band, channel and width, and the
+phone's own Wi-Fi if it is on one, e.g. `car hotspot 5 GHz channel 40, 80 MHz
+· phone Wi-Fi 5 GHz channel 40 (same channel)`; the debug view shows it as
+`wifi`.
 
 `pane.front` (optional): the app the phone put back on that pane (the last
 one launched there, e.g. after a reconnect or a new layout). A page that
