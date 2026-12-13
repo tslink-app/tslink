@@ -72,7 +72,9 @@ Stay awake (keeps the phone screen on while charging).
 Capture:
 - A photo of the car screen with the debug overlay (its `-- env` and `-- log`
   sections are there for this) and the time.
-- In TSLink: the status line, then More > Log, then Share.
+- In TSLink: the status line, then More > Log, then Share last drive (the
+  drive's log and performance numbers as a `.jsonl` file; All drives sends
+  every kept drive as a `.zip`).
 - Shizuku's state; Hotspot -> connected devices.
 - If needed: Developer options -> Take bug report.
 
@@ -84,7 +86,7 @@ What the car's message means:
 | Timed out (phone unreachable?) | Car on another Wi-Fi, hotspot not in car mode (9.9.0.x), or engine not running |
 | Opening handshake failed | Wrong code (compare the cert fingerprints), engine not running, or car IP not 9.9.0.x |
 | Connected but black, errors rising | HEVC trouble: the page switches to H.264 by itself; or reload with `?codec=h264` |
-| Picture frozen | Note what happened just before (lock, idle, network); share the engine log |
+| Picture frozen | Note what happened just before (lock, idle, network); share the drive log (More > Log) |
 | Overlay `rate` line "up to 30 fps", `delay` p95 well above its usual value | Frames queue on the car link: the phone has dropped to 30 fps to keep the delay down. The stage lines under `delay` show where the time goes (`phone`, `first byte`, `rest`, `wait`, `dec`); check the `wifi` line |
 | Stutter, overlay rtt p95 in the hundreds of ms | Check the overlay's `wifi` line: 2.4 GHz, or the phone on another Wi-Fi channel, slows the car link |
 

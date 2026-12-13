@@ -1,6 +1,7 @@
 package app.tslink.engine;
 
 import android.app.PendingIntent;
+import android.os.ParcelFileDescriptor;
 import app.tslink.engine.IEngineClient;
 
 // Control interface of the engine process (runs with shell rights via Shizuku).
@@ -39,4 +40,7 @@ interface IEngine {
 
     // Device check without a car (JSON, see SelfTest). Takes ~15 s; not while a car is connected.
     String selfTest() = 13;
+
+    // The newest drive log (.jsonl), or all of them zipped; null if there is none.
+    ParcelFileDescriptor driveLog(boolean all) = 14;
 }

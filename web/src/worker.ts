@@ -258,5 +258,5 @@ setInterval(() => panes.forEach((p) => p.seq.tick()), 50);
 setInterval(() => {
   const all = [...panes.values()].map((p) => p.stats());
   all.forEach((stats) => post({ type: 'stats', stats }));
-  post({ type: 'delay', p95: delayReport(all.map((s) => s.delayP95)) });
+  post({ type: 'delay', report: delayReport(all) });
 }, 1000);

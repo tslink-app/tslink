@@ -36,3 +36,8 @@ export function describe(s: PhoneStatus): string {
   else if (s.signal !== null) parts.push(`Signal ${s.signal} of 4 bars${s.network ? `, ${s.network}` : ''}`);
   return parts.join('. ');
 }
+
+export const FULL_FPS = 60;
+export const WEAK_LINK_TOAST = 'Weak connection: lower frame rate to keep the picture live';
+
+export const weakLinkStarts = (wasMax: number, max: number) => wasMax >= FULL_FPS && max < FULL_FPS;

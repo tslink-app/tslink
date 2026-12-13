@@ -166,6 +166,10 @@ impl FrameShare {
         FrameShare { share: 1.0, late: 0, recent: VecDeque::new(), last_cut: None, last_increase: now, panes: HashMap::new() }
     }
 
+    pub fn max_fps(&self) -> u32 {
+        30 + (30.0 * self.share).round() as u32
+    }
+
     pub fn admit(&mut self, pane: u16, pts_us: u64, skippable: bool) -> bool {
         let share = self.share;
         let p = self.panes.entry(pane).or_default();
@@ -441,7 +445,9 @@ mod frame_share_tests {
     fn sustained_late_reports_halve_60_fps_to_30() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
+        assert_eq!(fs.max_fps(), 60);
         at_30(&mut fs, t + SEC);
+        assert_eq!(fs.max_fps(), 30);
         fs.admit(0, 1_000_000, false);
         let sent: Vec<bool> = (1..=6).map(|i| fs.admit(0, 1_000_000 + i * FRAME_60_US, i % 2 == 1)).collect();
         assert_eq!(sent, [false, true, false, true, false, true]);

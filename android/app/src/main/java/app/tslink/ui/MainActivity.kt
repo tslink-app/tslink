@@ -1,5 +1,7 @@
 package app.tslink.ui
 
+import android.content.ClipData
+import android.os.ParcelFileDescriptor
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -28,6 +30,7 @@ import app.tslink.Prefs
 import app.tslink.engine.EngineArgs
 import app.tslink.engine.Hotspot
 import app.tslink.engine.IEngine
+import java.io.File
 import app.tslink.engine.startFor
 import app.tslink.notify.CarSessionNotice
 import app.tslink.notify.Listener
@@ -609,12 +612,43 @@ class MainActivity : Activity() {
         }
         thread {
             val log = try { e.logs() } catch (t: Throwable) { "error: $t" }
-            runOnUiThread { textDialog("TSLink log", log, "TSLink log") }
+            runOnUiThread {
+                textDialog("TSLink log", log, "TSLink log") {
+                    setPositiveButton("Share last drive") { _, _ -> shareDrive(e, all = false) }
+                    setNeutralButton("All drives") { _, _ -> shareDrive(e, all = true) }
+                }
+            }
+        }
+    }
+
+    private fun shareDrive(e: IEngine, all: Boolean) = thread {
+        val name = if (all) "tslink-drives.zip" else "tslink-drive.jsonl"
+        val copied = try {
+            e.driveLog(all)?.let { pfd ->
+                ParcelFileDescriptor.AutoCloseInputStream(pfd).use { input ->
+                    File(ShareProvider.dir(this), name).outputStream().use { input.copyTo(it) }
+                }
+            } != null
+        } catch (t: Throwable) {
+            false
+        }
+        runOnUiThread {
+            if (!copied) {
+                toast("No drive log yet.")
+                return@runOnUiThread
+            }
+            val uri = ShareProvider.uri(this, name)
+            val send = Intent(Intent.ACTION_SEND).setType(ShareProvider.typeOf(name)).apply {
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newRawUri(name, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(Intent.createChooser(send, "TSLink drive log"))
         }
     }
 
     /** Monospace text with Share. */
-    private fun textDialog(title: String, text: String, shareTitle: String) {
+    private fun textDialog(title: String, text: String, shareTitle: String, buttons: (AlertDialog.Builder.() -> Unit)? = null) {
         val view = TextView(this).apply {
             this.text = text.ifBlank { "(empty)" }
             typeface = Typeface.MONOSPACE
@@ -624,8 +658,10 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle(title)
             .setView(ScrollView(this).apply { addView(view) })
-            .setPositiveButton("Share") { _, _ ->
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), shareTitle))
+            .apply {
+                buttons?.invoke(this) ?: setPositiveButton("Share") { _, _ ->
+                    startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), shareTitle))
+                }
             }
             .setNegativeButton("Close", null)
             .show()

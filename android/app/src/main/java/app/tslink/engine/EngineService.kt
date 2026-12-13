@@ -3,6 +3,7 @@ package app.tslink.engine
 import android.app.PendingIntent
 import android.os.Binder
 import android.os.IBinder
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import org.json.JSONObject
 import kotlin.system.exitProcess
@@ -64,6 +65,7 @@ class EngineService : IEngine.Stub() {
             allow = allowList(dev)
             engine = retryWhileInUse { Engine(code, port, allow) }.also { it.toApp = toApp() }
             resyncApp()
+            DriveLog.start()
             if (dev.isNotEmpty()) Log.w(TAG, "DEV: also accepting the car page from $dev")
             "running on :$port"
         } catch (t: Throwable) {
@@ -125,6 +127,7 @@ class EngineService : IEngine.Stub() {
         // Wait for the port to be free: a start right after (Unpair all cars) binds it again.
         engine?.stop(waitMs = 2_000)
         engine = null
+        DriveLog.stop()
     }
 
     override fun carHotspot(on: Boolean): String = if (!fromTSLink()) "denied" else try {
@@ -139,10 +142,20 @@ class EngineService : IEngine.Stub() {
         if (fromTSLink()) engine?.openNotification(intent, pkg, displayId)
     }
 
+    override fun driveLog(all: Boolean): ParcelFileDescriptor? {
+        if (!fromTSLink()) return null
+        return try {
+            val f = if (all) DriveLog.zipAll() else DriveLog.latest()
+            f?.let { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
+        } catch (t: Throwable) {
+            Log.w(TAG, "drive log share: $t")
+            null
+        }
+    }
+
     override fun logs(): String {
         if (!fromTSLink()) return ""
-        val p = ProcessBuilder("logcat", "-d", "-v", "time", "-s",
-            "tslink", "tslink-core", "tslink-auto", "tslink-link", "tslink-notif")
+        val p = ProcessBuilder(listOf("logcat", "-d", "-v", "time", "-s") + DriveLog.TAGS)
             .redirectErrorStream(true).start()
         val out = ArrayDeque<String>(LOG_LINES)
         p.inputStream.bufferedReader().useLines { lines ->
@@ -200,6 +213,7 @@ class EngineService : IEngine.Stub() {
         synchronized(this) {
             engine?.stop(waitMs = 2_000)
             engine = null
+            DriveLog.stop()
         }
         exitProcess(0)
     }

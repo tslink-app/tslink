@@ -102,6 +102,9 @@ no APK in releases: build the app yourself.
 
 - No servers, accounts or analytics. The phone and the car talk directly over
   the hotspot; the car page is a static file.
+- TSLink keeps a log per drive on the phone (its own log lines and connection
+  numbers, at most 50 MB, oldest deleted first). It leaves the phone only when
+  you share it from More > Log.
 - Only the car's hotspot subnet can connect, and only with the pairing code.
   "New pairing code" in the app revokes every car that knew the old one.
 - The car screen works while the phone is locked, so system settings, Shizuku,

@@ -93,6 +93,7 @@ class Engine(
             val m = try { PhoneStatus.read() } catch (e: Exception) { null }
             if (m != null && m.toString() != lastPhoneStatus) {
                 lastPhoneStatus = m.toString()
+                Log.i(TAG, "phone $lastPhoneStatus")
                 send(m)
             }
             handler.postDelayed(this, PHONE_STATUS_MS)
