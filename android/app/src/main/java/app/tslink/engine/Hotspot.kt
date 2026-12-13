@@ -27,7 +27,7 @@ object Hotspot {
     private const val TAG = "tslink"
     private const val OFF_POLLS = 15
     private const val OFF_POLL_MS = 200L
-    private const val STATE_DISABLED = 11
+    private val STATES_OFF = setOf(11, 14)
 
     private val instances = ConcurrentHashMap<String, ApInstance>()
 
@@ -42,13 +42,19 @@ object Hotspot {
                     m.name == "toString" -> "tslink SoftApCallback"
                     m.name == "onInfoChanged" && args?.getOrNull(0) is List<*> -> onInfo(args[0] as List<*>)
                     m.name == "onConnectedClientsChanged" && args?.size == 2 -> onClients(args[0]!!, args[1] as List<*>)
-                    m.name == "onStateChanged" && args?.getOrNull(0) == STATE_DISABLED -> instances.clear()
+                    m.name == "onStateChanged" && stateOf(args?.getOrNull(0)) in STATES_OFF -> instances.clear()
                     else -> null
                 }
             }
             WifiManager::class.java.getMethod("registerSoftApCallback", Executor::class.java, cbClass)
                 .invoke(wm, Executor { it.run() }, cb)
         }.onFailure { Log.w(TAG, "hotspot info: ${Shell.cause(it)}") }.isSuccess
+    }
+
+    private fun stateOf(arg: Any?): Int? = when (arg) {
+        is Int -> arg
+        null -> null
+        else -> runCatching { arg.javaClass.getMethod("getState").invoke(arg) as Int }.getOrNull()
     }
 
     private fun idOf(info: Any) = info.javaClass.getMethod("getApInstanceIdentifier").invoke(info) as String? ?: ""
@@ -69,7 +75,7 @@ object Hotspot {
 
     /** What the car hotspot runs on, and the phone's own Wi-Fi next to it; null with the hotspot off. */
     fun link(): String? {
-        if (!watching) return null
+        if (!watching || !carModeOn()) return null
         return linkLabel(instances.values.toList(), phoneWifiMhz(Shell.context.getSystemService(WifiManager::class.java)))
     }
 
@@ -87,13 +93,10 @@ object Hotspot {
         val tm = manager()
         val wm = Shell.context.getSystemService(WifiManager::class.java)
         val channel = carHotspot5GhzChannel(Build.VERSION.SDK_INT, car, phoneWifiMhz(wm))
-        val fiveGhz = channel?.let { ch ->
-            runCatching { fiveGhzConfig(wm, ch) }.onFailure { Log.w(TAG, "5 GHz hotspot config: ${Shell.cause(it)}") }.getOrNull()
-        }
-        if (fiveGhz != null) {
-            val result = runCatching { startOnce(tm, car, fiveGhz) }.getOrElse { "failed: ${Shell.cause(it)}" }
+        for (ch in fiveGhzAttempts(channel)) {
+            val result = runCatching { startOnce(tm, car, fiveGhzConfig(wm, ch)) }.getOrElse { "failed: ${Shell.cause(it)}" }
             if (result == "ok") return result
-            Log.w(TAG, "5 GHz car hotspot (channel $channel) refused ($result): band left to Android")
+            Log.w(TAG, "5 GHz car hotspot (channel ${if (ch == 0) "auto" else ch}) refused ($result)")
         }
         return startOnce(tm, car, null)
     }
@@ -189,11 +192,18 @@ private val RADAR_MHZ = 5260..5720
 
 internal data class ApInstance(val mhz: Int, val widthMhz: Int, val clients: Int)
 
+internal fun fiveGhzAttempts(channel: Int?): List<Int> = when (channel) {
+    null -> emptyList()
+    0 -> listOf(0)
+    else -> listOf(channel, 0)
+}
+
 internal fun channelOf(mhz: Int): Int? = when {
     mhz == 2484 -> 14
+    mhz == 5935 -> 2
     mhz in BAND_24_MHZ -> (mhz - 2407) / 5
     mhz in BAND_5_MHZ -> (mhz - 5000) / 5
-    mhz in 5925..7125 -> (mhz - 5950) / 5
+    mhz in 5955..7115 -> (mhz - 5950) / 5
     else -> null
 }
 
@@ -215,7 +225,9 @@ internal fun widthMhz(softApBandwidth: Int) = when (softApBandwidth) {
 internal fun linkLabel(ap: List<ApInstance>, wifiMhz: Int): String? {
     val used = ap.filter { it.clients > 0 }.ifEmpty { ap }.filter { channelOf(it.mhz) != null }
     if (used.isEmpty()) return null
-    val hotspot = used.joinToString(" + ") { "${bandLabel(it.mhz)} channel ${channelOf(it.mhz)}, ${it.widthMhz} MHz" }
+    val hotspot = used.joinToString(" + ") {
+        "${bandLabel(it.mhz)} channel ${channelOf(it.mhz)}" + if (it.widthMhz > 0) ", ${it.widthMhz} MHz" else ""
+    }
     val wifi = channelOf(wifiMhz)?.let { ch ->
         " · phone Wi-Fi ${bandLabel(wifiMhz)} channel $ch" + if (used.any { it.mhz == wifiMhz }) " (same channel)" else ""
     }

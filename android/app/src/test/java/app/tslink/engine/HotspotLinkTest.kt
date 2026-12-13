@@ -12,6 +12,9 @@ class HotspotLinkTest {
         assertEquals(36, channelOf(5180))
         assertEquals(161, channelOf(5805))
         assertEquals(1, channelOf(5955))
+        assertEquals(2, channelOf(5935))
+        assertEquals(233, channelOf(7115))
+        assertNull(channelOf(5925))
         assertNull(channelOf(-1))
         assertNull(channelOf(0))
     }
@@ -60,5 +63,15 @@ class HotspotLinkTest {
             "car hotspot 5 GHz channel 40, 80 MHz + 2.4 GHz channel 11, 20 MHz",
             linkLabel(both, wifiMhz = -1),
         )
+    }
+
+    @Test fun unknownWidthIsLeftOut() {
+        assertEquals("car hotspot 5 GHz channel 36", linkLabel(listOf(ApInstance(5180, 0, 1)), wifiMhz = -1))
+    }
+
+    @Test fun aFixedChannelFallsBackToAny5GhzChannel() {
+        assertEquals(emptyList<Int>(), fiveGhzAttempts(null))
+        assertEquals(listOf(0), fiveGhzAttempts(0))
+        assertEquals(listOf(40, 0), fiveGhzAttempts(40))
     }
 }
