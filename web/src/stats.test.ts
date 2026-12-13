@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, linkMs, PhoneClock, phoneMs, STALL_MS } from './stats';
+import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, frameStages, linkMs, PhoneClock, phoneMs, STALL_MS } from './stats';
 
 const FRAME_MS = 1000 / 60;
 
@@ -135,5 +135,21 @@ describe('linkMs', () => {
   it('far off or no clock: ignored', () => {
     expect(linkMs(1_000, -50, 1_000_000)).toBeNull();
     expect(linkMs(1_000, null, 1_000_000)).toBeNull();
+  });
+});
+
+describe('frameStages', () => {
+  const f = { ptsUs: 1_000_000, sendUs: 1_009_000, firstMs: 5_000, atMs: 5_003 };
+
+  it('splits capture to decode() into phone, first byte, rest and wait', () => {
+    expect(frameStages(f, 5_004, 1_009 - 4_995)).toEqual({ phone: 9, first: 5, rest: 3, wait: 1 });
+  });
+
+  it('demo frames carry no receive times: only the phone stage', () => {
+    expect(frameStages({ ...f, firstMs: 0, atMs: 0 }, 5_004, 14)).toEqual({ phone: 9, first: null, rest: null, wait: null });
+  });
+
+  it('no clock offset yet: no first byte', () => {
+    expect(frameStages(f, 5_004, null).first).toBeNull();
   });
 });

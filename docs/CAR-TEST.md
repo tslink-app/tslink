@@ -85,7 +85,7 @@ What the car's message means:
 | Opening handshake failed | Wrong code (compare the cert fingerprints), engine not running, or car IP not 9.9.0.x |
 | Connected but black, errors rising | HEVC trouble: the page switches to H.264 by itself; or reload with `?codec=h264` |
 | Picture frozen | Note what happened just before (lock, idle, network); share the engine log |
-| Overlay `delay` p95 over 35 ms, `rate` line "up to 30 fps" | The car link is slow: the phone has dropped to 30 fps to keep the delay down; check the `wifi` line |
+| Overlay `rate` line "up to 30 fps", `delay` p95 well above its usual value | Frames queue on the car link: the phone has dropped to 30 fps to keep the delay down. The stage lines under `delay` show where the time goes (`phone`, `first byte`, `rest`, `wait`, `dec`); check the `wifi` line |
 | Stutter, overlay rtt p95 in the hundreds of ms | Check the overlay's `wifi` line: 2.4 GHz, or the phone on another Wi-Fi channel, slows the car link |
 
 ## Known limits

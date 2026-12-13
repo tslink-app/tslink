@@ -132,7 +132,7 @@ Page -> phone:
   put its clock in a ping echo (older phones close the session on unknown
   messages). A report is late when it is more than 15 ms above the lowest
   report of the last minute (the link's own floor: frames are queueing, not
-  just a slower link), but always above 35 ms and from 60 ms on regardless. When two of the last three reports
+  just a slower link), but always above 35 ms and anything above 60 ms regardless. When two of the last three reports
   are late, the phone stops sending skippable frames (60 fps becomes 30);
   after two seconds, each report within 7.5 ms of the floor (at least 25 ms,
   at most 50 ms) adds back a tenth of them (about 3 fps); anything in between holds.

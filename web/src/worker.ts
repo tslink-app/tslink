@@ -8,7 +8,7 @@ import {
   type FromWorker, type PaneStats, type ToWorker,
 } from './protocol';
 import { Reorderer } from './reorder';
-import { delayReport, DrawGaps, frameDelayMs, linkMs, phoneMs, Samples } from './stats';
+import { delayReport, DrawGaps, frameDelayMs, frameStages, Samples, type ReceivedFrame } from './stats';
 
 const scope = self as unknown as {
   postMessage(m: FromWorker): void;
@@ -17,7 +17,7 @@ const scope = self as unknown as {
 const post = (m: FromWorker) => scope.postMessage(m);
 const log = (text: string) => post({ type: 'log', text });
 
-interface Frame { au: Uint8Array; key: boolean; ptsUs: number; sendUs: number; firstMs: number; atMs: number }
+interface Frame extends ReceivedFrame { au: Uint8Array; key: boolean }
 
 class PaneDecoder {
   private ctx: OffscreenCanvasRenderingContext2D | null = null;
@@ -81,14 +81,10 @@ class PaneDecoder {
     if (!d || d.state !== 'configured') { this.seq.resync(); return; }
     const now = performance.now();
     this.decodeCalls.set(f.ptsUs, now);
-    if (f.atMs) {
-      this.waitMs.push(performance.timeOrigin + now - f.atMs);
-      this.restMs.push(f.atMs - f.firstMs);
-      const first = linkMs(f.firstMs, clockOffsetMs, f.sendUs);
-      if (first !== null) this.firstMs.push(first);
+    const st = frameStages(f, performance.timeOrigin + now, clockOffsetMs);
+    for (const [v, w] of [[st.phone, this.phoneMs], [st.first, this.firstMs], [st.rest, this.restMs], [st.wait, this.waitMs]] as const) {
+      if (v !== null) w.push(v);
     }
-    const phone = phoneMs(f.ptsUs, f.sendUs);
-    if (phone !== null) this.phoneMs.push(phone);
     try {
       d.decode(new EncodedVideoChunk({ type: f.key ? 'key' : 'delta', timestamp: f.ptsUs, data: f.au }));
     } catch (e) {
