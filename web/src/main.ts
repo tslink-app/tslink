@@ -694,7 +694,7 @@ $('help-retry').addEventListener('click', () => conn.restart());
 function setMaxFps(max: number) {
   if (weakLinkStarts(maxFps, max)) toast(WEAK_LINK_TOAST);
   maxFps = max;
-  $('weak-link').hidden = max >= FULL_FPS;
+  $('weak-link').toggleAttribute('hidden', max >= FULL_FPS);
 }
 
 let toastTimer = 0;
