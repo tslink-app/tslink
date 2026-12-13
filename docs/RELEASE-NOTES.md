@@ -5,6 +5,10 @@ the car's Bluetooth.
 **Status: pre-release.** Tested in a 2023 Model 3 with a Pixel 9 Pro XL
 (Android 17).
 
+## New in 0.3.1
+
+- Dependency updates (build tools and libraries), no changes in behavior.
+
 ## New in 0.3.0
 
 - The car hotspot runs on 5 GHz, on the same channel as the phone's own

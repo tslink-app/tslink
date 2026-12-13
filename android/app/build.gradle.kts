@@ -13,8 +13,8 @@ android {
         // Shizuku replaces a running engine daemon only when its version changes:
         // tie it to the build so an updated app never talks to an old engine.
         buildConfigField("int", "ENGINE_VERSION", "${(System.currentTimeMillis() / 1000).toInt()}")
-        versionCode = 2
-        versionName = "0.3.0"
+        versionCode = 3
+        versionName = "0.3.1"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
