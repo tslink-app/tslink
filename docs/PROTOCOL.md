@@ -126,9 +126,14 @@ Page -> phone:
 - `app-sizes`: `{"t":"app-sizes","apps":{"<package>":"compact"}}`, the per-app
   Size overrides from the hold menu (an app not listed is Normal; at most 64).
   Sent before the first `layout` of a session and on every change.
-- `delay`: `{"t":"delay","p95":41.5}`, once a second while frames arrive: the
-  worst pane's 95th percentile of capture-on-the-phone to decoded-on-the-page
-  time over the last second, in ms. The page only sends it once the phone has
+- `delay`: `{"t":"delay","p95":41.5,"fps":60,"stalls":0,"dec":3.1,"phone":12.3,"first":5,"rest":4,"wait":0}`,
+  once a second while frames arrive: the worst pane's 95th percentile of
+  capture-on-the-phone to decoded-on-the-page time over the last second, in
+  ms, with that pane's frames drawn, stalls so far and the p95 of each stage
+  (decode; phone: capture to sent; first: sent to first byte; rest: first to
+  last byte; wait: received to decode). Stage fields may be missing. The
+  phone only uses `p95` for the frame rate and writes the rest to its drive
+  log. The page only sends it once the phone has
   put its clock in a ping echo (older phones close the session on unknown
   messages). A report is late when it is more than 15 ms above the lowest
   report of the last minute (the link's own floor: frames are queueing, not

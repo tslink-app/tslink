@@ -1,4 +1,4 @@
-import { STAGES, type Stage } from './protocol';
+import { STAGES, type DelayReport, type PaneStats, type Stage } from './protocol';
 /** Fixed-size window of samples with percentiles. */
 export class Samples {
   private buf: number[] = [];
@@ -107,7 +107,12 @@ export function frameStages(f: ReceivedFrame, decodeAtMs: number, offsetMs: numb
   };
 }
 
-export function delayReport(paneP95s: (number | null)[]): number | null {
-  const known = paneP95s.filter((v): v is number => v !== null);
-  return known.length ? Math.round(Math.max(...known) * 10) / 10 : null;
+const tenth = (v: number | null) => (v === null ? undefined : Math.round(v * 10) / 10);
+
+export function delayReport(panes: PaneStats[]): DelayReport | null {
+  let worst: PaneStats | null = null;
+  for (const s of panes) if (s.delayP95 !== null && (worst === null || s.delayP95 > worst.delayP95!)) worst = s;
+  if (!worst) return null;
+  const stages = mapStages((k) => tenth(worst.stages[k].p95));
+  return { t: 'delay', p95: tenth(worst.delayP95)!, fps: worst.fps, stalls: worst.stalls, dec: tenth(worst.decodeP95), ...stages };
 }

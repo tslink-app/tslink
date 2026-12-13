@@ -101,6 +101,7 @@ struct Shared {
     session: Option<SessionHandle>,
     backpressure: Backpressure,
     frame_share: FrameShare,
+    perf: Perf,
     failures: HashMap<IpAddr, (u32, Instant)>,
 }
 
@@ -471,8 +472,52 @@ async fn write_line(send: &mut SendStream, line: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn fps_msg(share: f64) -> String {
-    serde_json::json!({ "t": "fps", "max": 30 + (30.0 * share).round() as u32 }).to_string()
+fn fps_msg(max: u32) -> String {
+    serde_json::json!({ "t": "fps", "max": max }).to_string()
+}
+
+const PAGE_PERF_KEYS: &[&str] = &["p95", "fps", "stalls", "dec", "phone", "first", "rest", "wait"];
+
+fn page_perf(msg: &str) -> serde_json::Map<String, serde_json::Value> {
+    let Ok(serde_json::Value::Object(v)) = serde_json::from_str::<serde_json::Value>(msg) else { return Default::default() };
+    PAGE_PERF_KEYS
+        .iter()
+        .filter_map(|&k| {
+            let n = v.get(k)?.as_f64().filter(|n| n.is_finite() && *n >= 0.0 && *n < 1e6)?;
+            Some((k.to_string(), serde_json::json!((n * 10.0).round() / 10.0)))
+        })
+        .collect()
+}
+
+#[derive(Debug, Default)]
+struct Perf {
+    skipped: u32,
+    page: serde_json::Map<String, serde_json::Value>,
+}
+
+#[derive(Debug, Default)]
+struct PerfWindow {
+    sent: u32,
+    dropped: u32,
+    rtt_max: Duration,
+    ticks: u32,
+}
+
+const PERF_TICKS: u32 = 25;
+
+fn perf_line(w: &PerfWindow, rtt: Duration, level: u32, max_fps: u32, perf: &Perf) -> String {
+    let ms = |d: Duration| (d.as_secs_f64() * 10_000.0).round() / 10.0;
+    serde_json::json!({
+        "rtt": ms(rtt),
+        "rtt_max": ms(w.rtt_max),
+        "level": level,
+        "fps_max": max_fps,
+        "sent": w.sent,
+        "skipped": perf.skipped,
+        "dropped": w.dropped,
+        "page": perf.page,
+    })
+    .to_string()
 }
 
 /// Validate a control line from the page: the message re-serialized if its
@@ -580,6 +625,7 @@ impl Server {
             session: None,
             backpressure: Backpressure::default(),
             frame_share: FrameShare::new(Instant::now()),
+            perf: Perf::default(),
             failures: HashMap::new(),
         }));
         let (config, week) = server_config(opts.port, &opts.code)?;
@@ -668,6 +714,7 @@ impl Server {
             let Some(session) = s.session.as_ref() else { return false };
             let skippable = flags & FLAG_SKIPPABLE != 0;
             if !s.frame_share.admit(pane, pts_us, skippable) {
+                s.perf.skipped += 1;
                 return true;
             }
             let frames = &session.frames;
@@ -784,6 +831,7 @@ async fn handle_session(
         }
         s.backpressure.reset();
         s.frame_share = FrameShare::new(Instant::now());
+        s.perf = Perf::default();
         // Called under the lock so session up/down events stay in order.
         listener.on_session(true, &remote);
     }
@@ -794,9 +842,11 @@ async fn handle_session(
         tokio::spawn(async move {
             let mut rc = RateControl::new(Instant::now());
             let mut tick = tokio::time::interval(Duration::from_millis(200));
+            let mut window = PerfWindow::default();
             loop {
                 tick.tick().await;
-                let (dropped, sent) = {
+                let rtt = conn.rtt();
+                let (dropped, sent, perf) = {
                     let mut s = shared.lock().unwrap();
                     // Replaced: the counters and the encoder belong to the new
                     // session now (this task is aborted shortly).
@@ -804,10 +854,24 @@ async fn handle_session(
                         break;
                     }
                     let bp = &mut s.backpressure;
-                    (std::mem::take(&mut bp.overflows), std::mem::take(&mut bp.sent))
+                    let (dropped, sent) = (std::mem::take(&mut bp.overflows), std::mem::take(&mut bp.sent));
+                    window.sent += sent;
+                    window.dropped += dropped;
+                    window.rtt_max = window.rtt_max.max(rtt);
+                    window.ticks += 1;
+                    let perf = (window.ticks == PERF_TICKS).then(|| {
+                        let line = perf_line(&window, rtt, rc.level(), s.frame_share.max_fps(), &s.perf);
+                        s.perf.skipped = 0;
+                        line
+                    });
+                    (dropped, sent, perf)
                 };
+                if let Some(line) = perf {
+                    log::info!("perf {line}");
+                    window = PerfWindow::default();
+                }
                 let sample = Sample {
-                    rtt: conn.rtt(),
+                    rtt,
                     dropped,
                     sent,
                     queued: queue_probe.max_capacity() - queue_probe.capacity(),
@@ -865,14 +929,15 @@ async fn handle_session(
                 break;
             }
             if kind == Kind::Delay {
-                let p95 = delay_p95(&msg);
+                let (p95, page) = (delay_p95(&msg), page_perf(&msg));
                 let mut s = shared.lock().unwrap();
-                if s.session.as_ref().is_some_and(|h| h.id == id)
-                    && let Some(share) = s.frame_share.report(Instant::now(), p95)
-                {
-                    log::info!("skippable frame share {share:.2} (delay p95 {p95:?} ms)");
-                    if let Some(h) = s.session.as_ref() {
-                        let _ = h.control.try_send(fps_msg(share));
+                if s.session.as_ref().is_some_and(|h| h.id == id) {
+                    s.perf.page = page;
+                    if let Some(share) = s.frame_share.report(Instant::now(), p95) {
+                        log::info!("skippable frame share {share:.2} (delay p95 {p95:?} ms)");
+                        if let Some(h) = s.session.as_ref() {
+                            let _ = h.control.try_send(fps_msg(s.frame_share.max_fps()));
+                        }
                     }
                 }
                 continue;
@@ -926,6 +991,23 @@ async fn send_frames(conn: Arc<Connection>, mut rx: mpsc::Receiver<Frame>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_numbers_in_the_delay_report_are_kept_and_anything_else_dropped() {
+        let page = page_perf(r#"{"t":"delay","p95":41.5,"fps":59.96,"dec":3.04,"wait":-1,"rest":"9","first":1e300,"note":"hi"}"#);
+        assert_eq!(serde_json::Value::Object(page).to_string(), r#"{"dec":3.0,"fps":60.0,"p95":41.5}"#);
+        assert!(page_perf("[1]").is_empty());
+    }
+
+    #[test]
+    fn perf_line_sums_the_window() {
+        let w = PerfWindow { sent: 290, dropped: 2, rtt_max: Duration::from_micros(41_250), ticks: PERF_TICKS };
+        let perf = Perf { skipped: 140, page: page_perf(r#"{"fps":30}"#) };
+        assert_eq!(
+            perf_line(&w, Duration::from_micros(9_440), 920, 30, &perf),
+            r#"{"dropped":2,"fps_max":30,"level":920,"page":{"fps":30.0},"rtt":9.4,"rtt_max":41.3,"sent":290,"skipped":140}"#
+        );
+    }
 
     #[test]
     fn clock_pings_get_the_phone_clock_and_others_echo_unchanged() {
@@ -992,9 +1074,7 @@ mod tests {
         assert_eq!(delay_p95(r#"{"t":"delay","p95":null}"#), None);
         assert_eq!(delay_p95(r#"{"t":"delay","p95":-3}"#), None);
         assert_eq!(delay_p95(r#"{"t":"delay","p95":"9"}"#), None);
-        assert_eq!(fps_msg(0.0), r#"{"max":30,"t":"fps"}"#);
-        assert_eq!(fps_msg(0.5), r#"{"max":45,"t":"fps"}"#);
-        assert_eq!(fps_msg(1.0), r#"{"max":60,"t":"fps"}"#);
+        assert_eq!(fps_msg(45), r#"{"max":45,"t":"fps"}"#);
         assert!(validate_control("not json").is_none());
         assert!(validate_control(r#"["t"]"#).is_none());
         let deep = "[".repeat(10_000) + &"]".repeat(10_000);

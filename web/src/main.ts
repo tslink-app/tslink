@@ -10,7 +10,7 @@ import { formatCode, makeCert, weekStart } from './cert';
 import { ErrorWindow, fingerprint, LogRing, maskCode, resolveCode, shortUA, utcStamp } from './diag';
 import { afterClose, groupApps, refreshRecents, resumeAction, withFront } from './apps';
 import { accentFrom, textOn } from './theme';
-import { describe as describePhone, parsePhoneStatus } from './phonestatus';
+import { describe as describePhone, FULL_FPS, parsePhoneStatus, WEAK_LINK_TOAST, weakLinkStarts } from './phonestatus';
 import { parseMedia, subtitle, type NowPlaying } from './media';
 import { drawQr, newSecret, pairedCode, pairingView, qrModules, qrStatusText, qrText } from './pairing';
 import { PairSession } from './pairsession';
@@ -188,7 +188,7 @@ const conn = new Connection({
     performance.mark('tslink:session');
     firstFrameMarked = false;
     rtt.clear();
-    maxFps = 60;
+    setMaxFps(60);
     for (const p of panes) {
       p.video = null;
       p.stats = null;
@@ -247,7 +247,7 @@ function onMessage(m: PhoneMsg) {
     case 'media': setMedia(parseMedia(m as Record<string, unknown>)); break;
     case 'phone': showPhoneStatus(m as Record<string, unknown>); break;
     case 'rate': rateKbps = Number(m.kbps) || 0; break;
-    case 'fps': maxFps = Number(m.max) || 60; break;
+    case 'fps': setMaxFps(Number(m.max) || 60); break;
     case 'error': toast(`Phone: ${m.msg}`); break;
     case 'notif': {
       const n = sanitizeNotif(m);
@@ -615,7 +615,7 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     if (p) p.stats = m.stats;
     renderDebug();
   } else if (m.type === 'delay') {
-    if (m.p95 !== null && lastStatus.s === 'connected') send({ t: 'delay', p95: m.p95 });
+    if (m.report && lastStatus.s === 'connected') send(m.report);
   } else if (m.type === 'firstDraw') {
     if (!firstFrameMarked) {
       firstFrameMarked = true;
@@ -690,6 +690,12 @@ function renderHelp() {
 $('help-pairing').addEventListener('click', () => showPairing(true));
 // The connection is waiting out its backoff: wake it now.
 $('help-retry').addEventListener('click', () => conn.restart());
+
+function setMaxFps(max: number) {
+  if (weakLinkStarts(maxFps, max)) toast(WEAK_LINK_TOAST);
+  maxFps = max;
+  $('weak-link').hidden = max >= FULL_FPS;
+}
 
 let toastTimer = 0;
 function toast(text: string) {

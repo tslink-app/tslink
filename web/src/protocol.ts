@@ -104,7 +104,7 @@ export type PageMsg =
   | { t: 'close-all'; pane: number }
   /** Per-app size overrides (hold menu); an app not listed is Normal. */
   | { t: 'app-sizes'; apps: AppSizes }
-  | { t: 'delay'; p95: number };
+  | DelayReport;
 
 // ---- main thread <-> decode worker ----
 
@@ -141,6 +141,8 @@ export interface PaneStats {
   stages: Record<Stage, { p50: number | null; p95: number | null }>;
 }
 
+export type DelayReport = { t: 'delay'; p95: number; fps: number; stalls: number; dec?: number } & Partial<Record<Stage, number>>;
+
 export const STAGES = ['phone', 'first', 'rest', 'wait'] as const;
 export type Stage = (typeof STAGES)[number];
 
@@ -149,7 +151,7 @@ export type FromWorker =
   | { type: 'firstDraw'; pane: number }
   | { type: 'keyframe'; pane: number }
   | { type: 'stats'; stats: PaneStats }
-  | { type: 'delay'; p95: number | null }
+  | { type: 'delay'; report: DelayReport | null }
   | { type: 'log'; text: string }
   /** A decode/configure failure (also counted in `errors`); main may fall back to H.264 on repeats. */
   | { type: 'decodeError'; pane: number; codec: Codec; text: string };

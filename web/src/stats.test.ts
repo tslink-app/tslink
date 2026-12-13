@@ -1,3 +1,4 @@
+import type { PaneStats } from './protocol';
 import { describe, expect, it } from 'vitest';
 import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, frameStages, PhoneClock, phoneMs, STALL_MS } from './stats';
 
@@ -103,12 +104,20 @@ describe('frameDelayMs', () => {
 });
 
 describe('delayReport', () => {
-  it('is the worst pane, to a tenth of a ms', () => {
-    expect(delayReport([12.34, null, 40.06])).toBe(40.1);
+  const pane = (delayP95: number | null, fps = 60): PaneStats => ({
+    pane: 0, fps, decodeP50: 2, decodeP95: 3.04, delayP50: null, delayP95, droppedDecoded: 0, droppedEncoded: 0,
+    codec: null, width: 0, height: 0, queue: 0, errors: 0, waitingKey: false, maxGapMs: null, stalls: 1,
+    stages: { phone: { p50: 8, p95: 12.26 }, first: { p50: 3, p95: 5 }, rest: { p50: 1, p95: null }, wait: { p50: 0, p95: 0.04 } },
+  });
+
+  it('is the worst pane, to a tenth of a ms, with its stages', () => {
+    expect(delayReport([pane(12.34, 60), pane(null), pane(40.06, 31)])).toEqual({
+      t: 'delay', p95: 40.1, fps: 31, stalls: 1, dec: 3, phone: 12.3, first: 5, rest: undefined, wait: 0,
+    });
   });
 
   it('is null when no pane drew a frame', () => {
-    expect(delayReport([null, null])).toBeNull();
+    expect(delayReport([pane(null), pane(null)])).toBeNull();
     expect(delayReport([])).toBeNull();
   });
 });
