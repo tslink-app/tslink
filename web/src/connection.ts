@@ -33,6 +33,12 @@ export interface ConnectionHooks {
 
 const PING_MS = 20;
 const CLOCK_PING_BYTES = 16;
+
+export function parsePong(b: Uint8Array): { sentMs: number; phoneUs: number } | null {
+  if (b.byteLength !== 8 && b.byteLength !== CLOCK_PING_BYTES) return null;
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  return { sentMs: dv.getFloat64(0, true), phoneUs: b.byteLength === CLOCK_PING_BYTES ? Number(dv.getBigUint64(8, true)) : 0 };
+}
 const READY_TIMEOUT_MS = 8000;
 const AUTH_STEP_TIMEOUT_MS = 5000;
 /** No ping echo for this long on an open session -> treat it as dead. */
@@ -230,15 +236,14 @@ export class Connection {
       for (;;) {
         const { value, done } = await r.read();
         if (done || !live()) return;
-        if (value.byteLength !== 8 && value.byteLength !== CLOCK_PING_BYTES) continue;
+        const pong = parsePong(value);
+        if (!pong) continue;
         const now = performance.now();
         lastPong = now;
-        const dv = new DataView(value.buffer, value.byteOffset, value.byteLength);
-        const t = dv.getFloat64(0, true);
+        const t = pong.sentMs;
         if (!(t > 0 && t <= now)) continue;
         this.hooks.onRtt(now - t);
-        if (value.byteLength !== CLOCK_PING_BYTES) continue;
-        clock.add(performance.timeOrigin + t, performance.timeOrigin + now, Number(dv.getBigUint64(8, true)));
+        clock.add(performance.timeOrigin + t, performance.timeOrigin + now, pong.phoneUs);
         const offset = clock.offsetMs();
         if (offset !== clockOffset) {
           clockOffset = offset;

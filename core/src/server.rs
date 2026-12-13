@@ -333,12 +333,11 @@ impl Backpressure {
             }
             // The session is going away; asking for keyframes won't help.
             Err(Queue::Closed) => Admit::Dropped,
-            Err(Queue::Full) if skippable => {
-                self.overflows += 1;
-                Admit::Dropped
-            }
             Err(Queue::Full) => {
                 self.overflows += 1;
+                if skippable {
+                    return Admit::Dropped;
+                }
                 self.dropping.insert(pane);
                 self.request_keyframe(pane, now)
             }
@@ -472,13 +471,12 @@ async fn write_line(send: &mut SendStream, line: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Validate a control line from the page: the message re-serialized if its
-/// type is allowed, and how it counts against the budgets.
-fn delay_p95(msg: &str) -> Option<f64> {
-    let v: serde_json::Value = serde_json::from_str(msg).ok()?;
-    v.get("p95")?.as_f64().filter(|d| d.is_finite() && *d >= 0.0)
+fn fps_msg(share: f64) -> String {
+    serde_json::json!({ "t": "fps", "max": 30 + (30.0 * share).round() as u32 }).to_string()
 }
 
+/// Validate a control line from the page: the message re-serialized if its
+/// type is allowed, and how it counts against the budgets.
 fn validate_control(line: &str) -> Option<(String, Kind)> {
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
     let t = v.get("t")?.as_str()?;
@@ -495,6 +493,11 @@ fn validate_control(line: &str) -> Option<(String, Kind)> {
         Kind::Other
     };
     Some((v.to_string(), kind))
+}
+
+fn delay_p95(msg: &str) -> Option<f64> {
+    let v: serde_json::Value = serde_json::from_str(msg).ok()?;
+    v.get("p95")?.as_f64().filter(|d| d.is_finite() && *d >= 0.0)
 }
 
 /// Whether a message is dropped: touch moves past MAX_CONTROL_PER_SEC
@@ -868,6 +871,9 @@ async fn handle_session(
                     && let Some(share) = s.frame_share.report(Instant::now(), p95)
                 {
                     log::info!("skippable frame share {share:.2} (delay p95 {p95:?} ms)");
+                    if let Some(h) = s.session.as_ref() {
+                        let _ = h.control.try_send(fps_msg(share));
+                    }
                 }
                 continue;
             }
@@ -986,6 +992,9 @@ mod tests {
         assert_eq!(delay_p95(r#"{"t":"delay","p95":null}"#), None);
         assert_eq!(delay_p95(r#"{"t":"delay","p95":-3}"#), None);
         assert_eq!(delay_p95(r#"{"t":"delay","p95":"9"}"#), None);
+        assert_eq!(fps_msg(0.0), r#"{"max":30,"t":"fps"}"#);
+        assert_eq!(fps_msg(0.5), r#"{"max":45,"t":"fps"}"#);
+        assert_eq!(fps_msg(1.0), r#"{"max":60,"t":"fps"}"#);
         assert!(validate_control("not json").is_none());
         assert!(validate_control(r#"["t"]"#).is_none());
         let deep = "[".repeat(10_000) + &"]".repeat(10_000);

@@ -8,7 +8,7 @@ import {
   type FromWorker, type PaneStats, type ToWorker,
 } from './protocol';
 import { Reorderer } from './reorder';
-import { DrawGaps, frameDelayMs, Samples } from './stats';
+import { delayReport, DrawGaps, frameDelayMs, Samples } from './stats';
 
 const scope = self as unknown as {
   postMessage(m: FromWorker): void;
@@ -41,8 +41,7 @@ class PaneDecoder {
   private drawn = 0;
   private gaps = new DrawGaps();
   private decodeMs = new Samples(600);
-  private delayMs = new Samples(600);
-  private recentDelayMs = new Samples(120);
+  private delayMs = new Samples(120);
   private droppedDecoded = 0;
   private errors = 0;
   private width = 0;
@@ -139,10 +138,7 @@ class PaneDecoder {
       this.decodeMs.push(performance.now() - t0);
     }
     const delay = frameDelayMs(performance.timeOrigin + performance.now(), clockOffsetMs, frame.timestamp);
-    if (delay !== null) {
-      this.delayMs.push(delay);
-      this.recentDelayMs.push(delay);
-    }
+    if (delay !== null) this.delayMs.push(delay);
     if (this.decodeCalls.size > 300) this.decodeCalls.clear(); // never leak on errors
     if (this.latest) { this.latest.close(); this.droppedDecoded++; }
     this.latest = frame;
@@ -178,7 +174,6 @@ class PaneDecoder {
     this.seq.reset();
     this.gaps.reset();
     this.delayMs.clear();
-    this.recentDelayMs.clear();
   }
 
   stats(): PaneStats {
@@ -189,7 +184,6 @@ class PaneDecoder {
       decodeP95: this.decodeMs.pct(0.95),
       delayP50: this.delayMs.pct(0.5),
       delayP95: this.delayMs.pct(0.95),
-      delayRecentP95: this.recentDelayMs.pct(0.95),
       droppedDecoded: this.droppedDecoded,
       droppedEncoded: this.seq.dropped,
       codec: this.codecStr,
@@ -202,7 +196,7 @@ class PaneDecoder {
       stalls: this.gaps.stalls,
     };
     this.drawn = 0;
-    this.recentDelayMs.clear();
+    this.delayMs.clear();
     return s;
   }
 }
@@ -249,4 +243,8 @@ scope.onmessage = (e) => {
 };
 
 setInterval(() => panes.forEach((p) => p.seq.tick()), 50);
-setInterval(() => panes.forEach((p) => post({ type: 'stats', stats: p.stats() })), 1000);
+setInterval(() => {
+  const all = [...panes.values()].map((p) => p.stats());
+  all.forEach((stats) => post({ type: 'stats', stats }));
+  post({ type: 'delay', p95: delayReport(all.map((s) => s.delayP95)) });
+}, 1000);

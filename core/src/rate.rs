@@ -129,17 +129,15 @@ impl RateControl {
     }
 }
 
-pub const TARGET_DELAY_MS: f64 = 35.0;
+const TARGET_DELAY_MS: f64 = 35.0;
 const CLEAN_DELAY_MS: f64 = 25.0;
 const SHARE_STEP: f64 = 0.1;
-const MIN_SHARE: f64 = 0.1;
-const CUT_EVERY: Duration = Duration::from_secs(1);
 const HOLD_AFTER_CUT: Duration = Duration::from_secs(2);
 const INCREASE_EVERY: Duration = Duration::from_secs(1);
 
 const REPORTS: u32 = 3;
 const LATE_REPORTS: u32 = 2;
-const SKIP_WITHIN_US: u64 = 25_000;
+const SKIP_WITHIN_US: u64 = 17_500;
 
 #[derive(Debug, Default)]
 struct PaneShare {
@@ -159,10 +157,6 @@ pub struct FrameShare {
 impl FrameShare {
     pub fn new(now: Instant) -> Self {
         FrameShare { share: 1.0, late: 0, last_cut: None, last_increase: now, panes: HashMap::new() }
-    }
-
-    pub fn share(&self) -> f64 {
-        self.share
     }
 
     pub fn admit(&mut self, pane: u16, pts_us: u64, skippable: bool) -> bool {
@@ -185,11 +179,9 @@ impl FrameShare {
         let old = self.share;
         self.late = ((self.late << 1) | (d > TARGET_DELAY_MS) as u8) & ((1 << REPORTS) - 1);
         if self.late.count_ones() >= LATE_REPORTS {
-            if self.last_cut.is_none_or(|t| now.duration_since(t) >= CUT_EVERY) {
-                self.last_cut = Some(now);
-                self.late = 0;
-                self.share = if self.share / 2.0 < MIN_SHARE { 0.0 } else { self.share / 2.0 };
-            }
+            self.last_cut = Some(now);
+            self.late = 0;
+            self.share = 0.0;
         } else if d < CLEAN_DELAY_MS {
             let settled = self.last_cut.is_none_or(|t| now.duration_since(t) >= HOLD_AFTER_CUT);
             if settled && now.duration_since(self.last_increase) >= INCREASE_EVERY {
@@ -395,20 +387,29 @@ mod frame_share_tests {
     const SEC: Duration = Duration::from_secs(1);
     const FRAME_60_US: u64 = 16_667;
 
-    fn sent_at_60(fs: &mut FrameShare, pane: u16, n: u64) -> Vec<bool> {
-        let start = fs.panes.get(&pane).and_then(|p| p.last_sent_pts).unwrap_or(1_000_000);
-        (1..=n).map(|i| fs.admit(pane, start + i * FRAME_60_US, i % 2 == 1)).collect()
+    fn at_30(fs: &mut FrameShare, t: Instant) {
+        fs.report(t, Some(50.0));
+        assert_eq!(fs.report(t + SEC, Some(50.0)), Some(0.0));
     }
 
-    fn cut_once(fs: &mut FrameShare, t: Instant) {
-        fs.report(t, Some(50.0));
-        assert_eq!(fs.report(t + SEC, Some(50.0)), Some(0.5));
+    fn max_sent_gap_us(fs: &mut FrameShare, frame_times_us: &[u64]) -> u64 {
+        let mut last = frame_times_us[0];
+        fs.admit(0, last, false);
+        let mut gap = 0;
+        for (i, &t) in frame_times_us.iter().enumerate().skip(1) {
+            if fs.admit(0, t, i % 2 == 1) {
+                gap = gap.max(t - last);
+                last = t;
+            }
+        }
+        gap
     }
 
     #[test]
     fn starts_sending_every_frame() {
         let mut fs = FrameShare::new(Instant::now());
-        assert!(sent_at_60(&mut fs, 0, 30).iter().all(|s| *s));
+        let times: Vec<u64> = (0..30).map(|i| 1_000_000 + i * FRAME_60_US).collect();
+        assert_eq!(max_sent_gap_us(&mut fs, &times), FRAME_60_US);
     }
 
     #[test]
@@ -417,37 +418,37 @@ mod frame_share_tests {
         let mut fs = FrameShare::new(t);
         assert_eq!(fs.report(t + SEC, Some(90.0)), None);
         assert_eq!(fs.report(t + SEC * 2, Some(30.0)), None);
-        assert_eq!(fs.report(t + SEC * 3, Some(90.0)), Some(0.5));
+        assert_eq!(fs.report(t + SEC * 3, Some(90.0)), Some(0.0));
     }
 
     #[test]
-    fn halves_on_sustained_late_reports_and_spreads_what_it_skips() {
+    fn sustained_late_reports_halve_60_fps_to_30() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
+        at_30(&mut fs, t + SEC);
         fs.admit(0, 1_000_000, false);
-        cut_once(&mut fs, t + SEC);
-        assert_eq!(sent_at_60(&mut fs, 0, 8), [false, true, true, true, false, true, true, true]);
+        let sent: Vec<bool> = (1..=6).map(|i| fs.admit(0, 1_000_000 + i * FRAME_60_US, i % 2 == 1)).collect();
+        assert_eq!(sent, [false, true, false, true, false, true]);
     }
 
     #[test]
-    fn at_zero_share_a_60_fps_source_goes_to_30_and_never_lower() {
+    fn slower_or_jittery_sources_never_go_below_30_fps() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
-        for i in 1..10 {
-            fs.report(t + SEC * i, Some(80.0));
-        }
-        assert_eq!(fs.share(), 0.0);
-        fs.admit(0, 1_000_000, false);
-        assert_eq!(sent_at_60(&mut fs, 0, 6), [false, true, false, true, false, true]);
+        at_30(&mut fs, t + SEC);
+        let at_45: Vec<u64> = (0..45).map(|i| 1_000_000 + i * 22_222).collect();
+        assert!(max_sent_gap_us(&mut fs, &at_45) <= 33_400);
+        let mut fs = FrameShare::new(t);
+        at_30(&mut fs, t + SEC);
+        let missed_vsync: Vec<u64> = (0..60u64).map(|i| 3_000_000 + i * FRAME_60_US + if i >= 7 { FRAME_60_US } else { 0 }).collect();
+        assert!(max_sent_gap_us(&mut fs, &missed_vsync) <= 35_000);
     }
 
     #[test]
     fn a_30_fps_source_or_a_lone_update_is_never_skipped() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
-        for i in 1..10 {
-            fs.report(t + SEC * i, Some(80.0));
-        }
+        at_30(&mut fs, t + SEC);
         fs.admit(0, 1_000_000, false);
         assert!((1..=6).all(|i| fs.admit(0, 1_000_000 + i * 33_333, i % 2 == 1)));
         assert!(fs.admit(0, 5_000_000, true));
@@ -457,44 +458,62 @@ mod frame_share_tests {
     fn panes_keep_their_own_credit() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
+        at_30(&mut fs, t + SEC);
+        fs.report(t + SEC * 4, Some(10.0));
+        fs.report(t + SEC * 5, Some(10.0));
+        fs.report(t + SEC * 6, Some(10.0));
+        fs.report(t + SEC * 7, Some(10.0));
+        fs.report(t + SEC * 8, Some(10.0));
+        assert!((fs.share - 0.5).abs() < 1e-9);
         fs.admit(0, 1_000_000, false);
         fs.admit(1, 1_000_000, false);
-        cut_once(&mut fs, t + SEC);
         let (a, b): (Vec<bool>, Vec<bool>) = (1..=4u64)
-            .map(|i| (fs.admit(0, 1_000_000 + i * 2 * FRAME_60_US, true), fs.admit(1, 1_000_000 + i * 2 * FRAME_60_US, true)))
+            .map(|i| {
+                let pts = 1_000_000 + i * FRAME_60_US;
+                (fs.admit(0, pts, i % 2 == 1), fs.admit(1, pts, i % 2 == 1))
+            })
             .unzip();
         assert_eq!(a, b);
+        assert_eq!(a.iter().filter(|s| **s).count(), 3);
     }
 
     #[test]
     fn climbs_back_a_step_per_clean_second_after_a_pause() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
-        cut_once(&mut fs, t + SEC);
+        at_30(&mut fs, t + SEC);
         assert_eq!(fs.report(t + SEC * 3, Some(10.0)), None);
-        assert_eq!(fs.report(t + SEC * 4, Some(10.0)), Some(0.5 + SHARE_STEP));
+        assert_eq!(fs.report(t + SEC * 4, Some(10.0)), Some(SHARE_STEP));
         let mut now = t + SEC * 4;
         for _ in 0..10 {
             now += SEC;
             fs.report(now, Some(10.0));
         }
-        assert_eq!(fs.share(), 1.0);
+        assert_eq!(fs.share, 1.0);
+    }
+
+    #[test]
+    fn a_link_that_carries_only_part_of_60_fps_saws_between_30_and_its_limit() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        let mut cuts = 0;
+        for i in 1..=60 {
+            let late = fs.share > 0.55;
+            if fs.report(t + SEC * i, Some(if late { 50.0 } else { 10.0 })) == Some(0.0) {
+                cuts += 1;
+            }
+            assert!(cuts == 0 || fs.share <= 0.7);
+        }
+        assert!((4..=8).contains(&cuts), "{cuts} cuts in a minute");
     }
 
     #[test]
     fn holds_between_clean_and_late_and_without_frames() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
-        cut_once(&mut fs, t + SEC);
-        assert_eq!(fs.report(t + SEC * 4, Some(30.0)), None);
-        assert_eq!(fs.report(t + SEC * 5, None), None);
-        assert_eq!(fs.share(), 0.5);
-    }
-
-    #[test]
-    fn at_full_share_clean_reports_change_nothing() {
-        let t = Instant::now();
-        let mut fs = FrameShare::new(t);
-        assert_eq!(fs.report(t + SEC * 5, Some(10.0)), None);
+        fs.report(t + SEC * 5, Some(30.0));
+        assert_eq!(fs.report(t + SEC * 6, Some(30.0)), None);
+        assert_eq!(fs.report(t + SEC * 7, None), None);
+        assert_eq!(fs.share, 1.0);
     }
 }

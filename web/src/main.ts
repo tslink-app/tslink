@@ -25,7 +25,7 @@ import {
   type Banner, type Notif,
 } from './notifs';
 import { addressError, capPane, effective, loadSaved, paneDpi, sameEndpoint, save, uiScale, validPort, type Settings } from './settings';
-import { delayReport, Samples } from './stats';
+import { Samples } from './stats';
 import { attachTouch } from './touch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -34,7 +34,6 @@ const DEMO = params.get('demo') === '1';
 const MAX_RECENTS = 5;
 /** Time for a closed app's sidebar icon to shrink away (.recent.leaving) before it's dropped. */
 const LEAVE_MS = 180;
-const DELAY_REPORT_MS = 1000;
 let debugOn = params.get('debug') === '1';
 /** Build id (`vite.config.ts`): "YYMMDD-HHMM-<content hash>", or "dev". */
 const BUILD = /^\d{6}-\d{4}-[0-9a-f]{8}$/.test(__BUILD__) ? __BUILD__ : 'dev';
@@ -189,6 +188,7 @@ const conn = new Connection({
     performance.mark('tslink:session');
     firstFrameMarked = false;
     rtt.clear();
+    maxFps = 60;
     for (const p of panes) {
       p.video = null;
       p.stats = null;
@@ -205,11 +205,6 @@ const conn = new Connection({
   appSizes: () => appSizes,
 });
 
-setInterval(() => {
-  const p95 = delayReport(panes.map((p) => p.stats?.delayRecentP95 ?? null));
-  if (p95 !== null && lastStatus.s === 'connected') send({ t: 'delay', p95 });
-}, DELAY_REPORT_MS);
-
 function send(m: PageMsg) {
   if (DEMO) {
     if (m.t === 'notif-open') toast(`Demo: would open notification ${m.id}`);
@@ -220,6 +215,7 @@ function send(m: PageMsg) {
 
 let phoneName = '';
 let phoneLink = '';
+let maxFps = 60;
 let rateKbps = 0;
 /** Set on each new session: the phone may have restarted with nothing on the pane. */
 let resumePending = false;
@@ -251,6 +247,7 @@ function onMessage(m: PhoneMsg) {
     case 'media': setMedia(parseMedia(m as Record<string, unknown>)); break;
     case 'phone': showPhoneStatus(m as Record<string, unknown>); break;
     case 'rate': rateKbps = Number(m.kbps) || 0; break;
+    case 'fps': maxFps = Number(m.max) || 60; break;
     case 'error': toast(`Phone: ${m.msg}`); break;
     case 'notif': {
       const n = sanitizeNotif(m);
@@ -617,6 +614,8 @@ worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const p = panes.find((x) => x.id === m.stats.pane);
     if (p) p.stats = m.stats;
     renderDebug();
+  } else if (m.type === 'delay') {
+    if (m.p95 !== null && lastStatus.s === 'connected') send({ t: 'delay', p95: m.p95 });
   } else if (m.type === 'firstDraw') {
     if (!firstFrameMarked) {
       firstFrameMarked = true;
@@ -1092,7 +1091,7 @@ function renderDebug() {
   const lines: string[] = [];
   lines.push(DEMO ? 'mode   demo' : `conn   ${lastStatus.s}${phoneName ? ` (${phoneName})` : ''}`);
   lines.push(`rtt    p50 ${ms(rtt.pct(0.5))}  p95 ${ms(rtt.pct(0.95))} ms`);
-  if (rateKbps) lines.push(`rate   ${(rateKbps / 1000).toFixed(1)} Mbit/s target`);
+  if (rateKbps) lines.push(`rate   ${(rateKbps / 1000).toFixed(1)} Mbit/s target, up to ${maxFps} fps`);
   if (phoneLink) lines.push(`wifi   ${phoneLink}`);
   for (const p of panes) {
     const s = p.stats;

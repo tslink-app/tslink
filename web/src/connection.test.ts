@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { Connection, NO_WEBTRANSPORT, type ConnectionHooks, type Status } from './connection';
+import { Connection, NO_WEBTRANSPORT, parsePong, type ConnectionHooks, type Status } from './connection';
 
 describe('Connection without WebTransport', () => {
   it('says so once instead of retrying forever', async () => {
@@ -85,5 +85,31 @@ describe('Connection retry pacing', () => {
 
   it('an unanswered handshake waits the full 8 s', async () => {
     expect(await attemptGaps(hooks(), 9200, hangingTransport)).toEqual([9000]);
+  });
+});
+
+describe('parsePong', () => {
+  const pong = (sentMs: number, phoneUs?: bigint) => {
+    const b = new Uint8Array(phoneUs === undefined ? 8 : 16);
+    const dv = new DataView(b.buffer);
+    dv.setFloat64(0, sentMs, true);
+    if (phoneUs !== undefined) dv.setBigUint64(8, phoneUs, true);
+    return b;
+  };
+
+  it('reads the phone clock from a new core', () => {
+    expect(parsePong(pong(1234.5, 987_654_321n))).toEqual({ sentMs: 1234.5, phoneUs: 987_654_321 });
+  });
+
+  it('an old core echoes zeros: no clock, so no delay reports', () => {
+    expect(parsePong(pong(1234.5, 0n))).toEqual({ sentMs: 1234.5, phoneUs: 0 });
+  });
+
+  it('an 8-byte echo gives the round trip only', () => {
+    expect(parsePong(pong(1234.5))).toEqual({ sentMs: 1234.5, phoneUs: 0 });
+  });
+
+  it('ignores other sizes', () => {
+    expect(parsePong(new Uint8Array(12))).toBeNull();
   });
 });

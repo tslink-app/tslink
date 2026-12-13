@@ -67,7 +67,7 @@ export class PhoneClock {
   add(sentMs: number, receivedMs: number, phoneUs: number): void {
     const rttMs = receivedMs - sentMs;
     if (phoneUs <= 0 || rttMs < 0) return;
-    this.echoes = this.echoes.filter((e) => e.sentMs > sentMs - CLOCK_WINDOW_MS);
+    while (this.echoes.length && this.echoes[0].sentMs <= sentMs - CLOCK_WINDOW_MS) this.echoes.shift();
     this.echoes.push({ sentMs, rttMs, offsetMs: phoneUs / 1000 - (sentMs + rttMs / 2) });
   }
 
@@ -75,8 +75,6 @@ export class PhoneClock {
     if (!this.echoes.length) return null;
     return this.echoes.reduce((best, e) => (e.rttMs < best.rttMs ? e : best)).offsetMs;
   }
-
-  reset(): void { this.echoes = []; }
 }
 
 export function frameDelayMs(nowMs: number, offsetMs: number | null, ptsUs: number): number | null {
