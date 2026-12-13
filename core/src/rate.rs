@@ -16,7 +16,7 @@
 //! The output is a level in permille of the codec's maximum bitrate; the
 //! engine maps it to bits per second for the codec in use.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
 pub const MIN_LEVEL: u32 = 150;
@@ -131,6 +131,9 @@ impl RateControl {
 
 const TARGET_DELAY_MS: f64 = 35.0;
 const CLEAN_DELAY_MS: f64 = 25.0;
+const QUEUE_MS: f64 = 15.0;
+const CLEAN_QUEUE_MS: f64 = 7.5;
+const DELAY_FLOOR_WINDOW: Duration = Duration::from_secs(60);
 const SHARE_STEP: f64 = 0.1;
 const HOLD_AFTER_CUT: Duration = Duration::from_secs(2);
 const INCREASE_EVERY: Duration = Duration::from_secs(1);
@@ -149,6 +152,7 @@ struct PaneShare {
 pub struct FrameShare {
     share: f64,
     late: u8,
+    recent: VecDeque<(Instant, f64)>,
     last_cut: Option<Instant>,
     last_increase: Instant,
     panes: HashMap<u16, PaneShare>,
@@ -156,7 +160,7 @@ pub struct FrameShare {
 
 impl FrameShare {
     pub fn new(now: Instant) -> Self {
-        FrameShare { share: 1.0, late: 0, last_cut: None, last_increase: now, panes: HashMap::new() }
+        FrameShare { share: 1.0, late: 0, recent: VecDeque::new(), last_cut: None, last_increase: now, panes: HashMap::new() }
     }
 
     pub fn admit(&mut self, pane: u16, pts_us: u64, skippable: bool) -> bool {
@@ -177,12 +181,18 @@ impl FrameShare {
     pub fn report(&mut self, now: Instant, delay_p95_ms: Option<f64>) -> Option<f64> {
         let d = delay_p95_ms?;
         let old = self.share;
-        self.late = ((self.late << 1) | (d > TARGET_DELAY_MS) as u8) & ((1 << REPORTS) - 1);
+        while self.recent.front().is_some_and(|&(t, _)| now.duration_since(t) > DELAY_FLOOR_WINDOW) {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((now, d));
+        let floor = self.recent.iter().map(|&(_, d)| d).fold(f64::INFINITY, f64::min);
+        let late = d > TARGET_DELAY_MS.max(floor + QUEUE_MS);
+        self.late = ((self.late << 1) | late as u8) & ((1 << REPORTS) - 1);
         if self.late.count_ones() >= LATE_REPORTS {
             self.last_cut = Some(now);
             self.late = 0;
             self.share = 0.0;
-        } else if d < CLEAN_DELAY_MS {
+        } else if d < CLEAN_DELAY_MS.max(floor + CLEAN_QUEUE_MS) {
             let settled = self.last_cut.is_none_or(|t| now.duration_since(t) >= HOLD_AFTER_CUT);
             if settled && now.duration_since(self.last_increase) >= INCREASE_EVERY {
                 self.last_increase = now;
@@ -388,6 +398,7 @@ mod frame_share_tests {
     const FRAME_60_US: u64 = 16_667;
 
     fn at_30(fs: &mut FrameShare, t: Instant) {
+        fs.report(t - SEC, Some(10.0));
         fs.report(t, Some(50.0));
         assert_eq!(fs.report(t + SEC, Some(50.0)), Some(0.0));
     }
@@ -416,6 +427,7 @@ mod frame_share_tests {
     fn one_late_second_is_a_wifi_stall_and_changes_nothing() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
+        fs.report(t, Some(10.0));
         assert_eq!(fs.report(t + SEC, Some(90.0)), None);
         assert_eq!(fs.report(t + SEC * 2, Some(30.0)), None);
         assert_eq!(fs.report(t + SEC * 3, Some(90.0)), Some(0.0));
@@ -496,6 +508,7 @@ mod frame_share_tests {
     fn a_link_that_carries_only_part_of_60_fps_saws_between_30_and_its_limit() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
+        fs.report(t, Some(10.0));
         let mut cuts = 0;
         for i in 1..=60 {
             let late = fs.share > 0.55;
@@ -515,5 +528,49 @@ mod frame_share_tests {
         assert_eq!(fs.report(t + SEC * 6, Some(30.0)), None);
         assert_eq!(fs.report(t + SEC * 7, None), None);
         assert_eq!(fs.share, 1.0);
+    }
+
+    #[test]
+    fn under_the_target_is_never_late() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        fs.report(t, Some(10.0));
+        for i in 1..=5 {
+            assert_eq!(fs.report(t + SEC * i, Some(34.0)), None);
+        }
+    }
+
+    #[test]
+    fn above_the_target_only_queueing_over_the_links_own_floor_is_late() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        fs.report(t, Some(28.0));
+        assert_eq!(fs.report(t + SEC, Some(41.0)), None);
+        assert_eq!(fs.report(t + SEC * 2, Some(42.0)), None);
+        assert_eq!(fs.report(t + SEC * 3, Some(44.0)), None);
+        assert_eq!(fs.report(t + SEC * 4, Some(45.0)), Some(0.0));
+    }
+
+    #[test]
+    fn the_floor_forgets_a_better_link_after_a_minute() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        fs.report(t, Some(10.0));
+        for i in 1..=61 {
+            fs.report(t + SEC * i, Some(30.0));
+        }
+        assert_eq!(fs.report(t + SEC * 62, Some(40.0)), None);
+        assert_eq!(fs.report(t + SEC * 63, Some(40.0)), None);
+        assert_eq!(fs.share, 1.0);
+    }
+
+    #[test]
+    fn a_link_with_a_higher_floor_still_climbs_back() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        fs.report(t, Some(28.0));
+        fs.report(t + SEC, Some(50.0));
+        assert_eq!(fs.report(t + SEC * 2, Some(50.0)), Some(0.0));
+        assert_eq!(fs.report(t + SEC * 4, Some(34.0)), Some(SHARE_STEP));
     }
 }

@@ -56,7 +56,7 @@ const worker = new Worker(new URL('./worker.ts', import.meta.url), { type: 'modu
 worker.onerror = (e) => logLine(`worker error: ${e.message || 'failed to load'}`);
 const toWorker = (m: ToWorker, transfer: Transferable[] = []) => worker.postMessage(m, transfer);
 /** Video bytes (24-byte header + access unit) go to the worker untouched, transferred. */
-const forwardFrame = (buf: ArrayBuffer, atMs = performance.timeOrigin + performance.now()) => toWorker({ type: 'frame', buf, atMs }, [buf]);
+const forwardFrame = (buf: ArrayBuffer, firstMs = 0, atMs = 0) => toWorker({ type: 'frame', buf, firstMs, atMs }, [buf]);
 
 // ---------- panes ----------
 
@@ -1103,8 +1103,8 @@ function renderDebug() {
     lines.push(`fps    ${s.fps}  gap max ${s.maxGapMs ?? '-'} ms  stalls ${s.stalls}`);
     lines.push(`decode p50 ${ms(s.decodeP50)}  p95 ${ms(s.decodeP95)} ms  queue ${s.queue}`);
     lines.push(`delay  p50 ${ms(s.delayP50)}  p95 ${ms(s.delayP95)} ms  capture to decoded`);
-    lines.push(`  p50  phone ${ms(s.phoneP50)}  net ${ms(s.netP50)}  wait ${ms(s.waitP50)}  dec ${ms(s.decodeP50)}`);
-    lines.push(`  p95  phone ${ms(s.phoneP95)}  net ${ms(s.netP95)}  wait ${ms(s.waitP95)}  dec ${ms(s.decodeP95)}`);
+    lines.push(`  p50  phone ${ms(s.phoneP50)}  first byte ${ms(s.firstP50)}  rest ${ms(s.restP50)}  wait ${ms(s.waitP50)}  dec ${ms(s.decodeP50)}`);
+    lines.push(`  p95  phone ${ms(s.phoneP95)}  first byte ${ms(s.firstP95)}  rest ${ms(s.restP95)}  wait ${ms(s.waitP95)}  dec ${ms(s.decodeP95)}`);
     lines.push(`drop   decoded ${s.droppedDecoded}  encoded ${s.droppedEncoded}  errors ${s.errors}`);
   }
   lines.push(`dpr    ${devicePixelRatio}  window ${innerWidth}x${innerHeight}`);
