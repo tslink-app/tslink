@@ -55,10 +55,10 @@ class CodecsTest {
 
     @Test fun formatLevelsAddKeys() {
         assertTrue(Codecs.optionalKeys(0).isEmpty())
-        assertEquals(setOf("repeat-previous-frame-after"), Codecs.optionalKeys(1).keys)
-        assertEquals(setOf("repeat-previous-frame-after", "max-bframes", "prepend-sps-pps-to-idr-frames"), Codecs.optionalKeys(2).keys)
+        assertEquals(setOf("repeat-previous-frame-after", "max-fps-to-encoder"), Codecs.optionalKeys(1).keys)
+        assertEquals(setOf("repeat-previous-frame-after", "max-fps-to-encoder", "max-bframes", "prepend-sps-pps-to-idr-frames"), Codecs.optionalKeys(2).keys)
         val top = Codecs.optionalKeys(Codecs.TOP_LEVEL)
-        assertEquals(setOf("repeat-previous-frame-after", "max-bframes", "prepend-sps-pps-to-idr-frames", "priority", "latency", "operating-rate"), Codecs.optionalKeys(3).keys)
+        assertEquals(setOf("repeat-previous-frame-after", "max-fps-to-encoder", "max-bframes", "prepend-sps-pps-to-idr-frames", "priority", "latency", "operating-rate"), Codecs.optionalKeys(3).keys)
         assertEquals(Codecs.optionalKeys(3).keys + "ts-schema", top.keys)
         for (l in 1..Codecs.TOP_LEVEL) assertTrue(Codecs.optionalKeys(l).entries.containsAll(Codecs.optionalKeys(l - 1).entries))
         // Above the top level: nothing more.
@@ -75,7 +75,8 @@ class CodecsTest {
         assertEquals(1, top["latency"])
         assertEquals(Short.MAX_VALUE.toInt(), top["operating-rate"])
         assertEquals("android.generic.2", top["ts-schema"])
-        assertTrue(top.filterKeys { it != "repeat-previous-frame-after" && it != "ts-schema" }.values.all { it is Int })
+        assertEquals(60f, top["max-fps-to-encoder"])
+        assertTrue(top.filterKeys { it !in setOf("repeat-previous-frame-after", "ts-schema", "max-fps-to-encoder") }.values.all { it is Int })
     }
 
     private class Run(private val refuseAbove: Int, private val error: (Int) -> Exception = { IllegalArgumentException("level $it") }) {

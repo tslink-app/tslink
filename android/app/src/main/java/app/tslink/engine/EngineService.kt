@@ -144,7 +144,13 @@ class EngineService : IEngine.Stub() {
         val p = ProcessBuilder("logcat", "-d", "-v", "time", "-s",
             "tslink", "tslink-core", "tslink-auto", "tslink-link", "tslink-notif")
             .redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readLines().takeLast(LOG_LINES)
+        val out = ArrayDeque<String>(LOG_LINES)
+        p.inputStream.bufferedReader().useLines { lines ->
+            lines.forEach {
+                if (out.size == LOG_LINES) out.removeFirst()
+                out.addLast(it)
+            }
+        }
         p.waitFor()
         return out.joinToString("\n")
     }

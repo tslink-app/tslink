@@ -9,7 +9,7 @@ import type { Codec } from './h26x';
 import { LineSplitter } from './lines';
 import { PATH, PROTOCOL_VERSION, type PageMsg, type PaneLayout, type PhoneMsg } from './protocol';
 import { endpoint, type Settings } from './settings';
-import { PhoneClock } from './stats';
+import { PhoneClock, wallMs } from './stats';
 
 export interface Status { s: 'idle' | 'connecting' | 'connected' | 'error'; text: string }
 
@@ -286,7 +286,7 @@ export class Connection {
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
-        firstMs ||= performance.timeOrigin + performance.now();
+        firstMs ||= wallMs();
         parts.push(value);
         len += value.byteLength;
       }
@@ -305,7 +305,7 @@ export class Connection {
       buf = out.buffer;
     }
     if (failed) this.hooks.onLost(buf);
-    else this.hooks.onFrame(buf, firstMs, performance.timeOrigin + performance.now());
+    else this.hooks.onFrame(buf, firstMs, wallMs());
   }
 }
 

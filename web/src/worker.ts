@@ -5,10 +5,10 @@
 import { codecString, spsBytes, type Codec } from './h26x';
 import {
   FLAG_KEY, HEADER_LEN, KIND_VIDEO, parseHeader, parseHeaderPrefix, STAGES,
-  type FromWorker, type PaneStats, type Stage, type ToWorker,
+  type FromWorker, type PaneStats, type ToWorker,
 } from './protocol';
 import { Reorderer } from './reorder';
-import { delayReport, DrawGaps, frameDelayMs, frameStages, Samples, type ReceivedFrame } from './stats';
+import { delayReport, DrawGaps, frameDelayMs, frameStages, mapStages, Samples, wallMs, type ReceivedFrame } from './stats';
 
 const scope = self as unknown as {
   postMessage(m: FromWorker): void;
@@ -42,7 +42,7 @@ class PaneDecoder {
   private gaps = new DrawGaps();
   private decodeMs = new Samples(120);
   private delayMs = new Samples(120);
-  private stageMs = Object.fromEntries(STAGES.map((k) => [k, new Samples(120)])) as Record<Stage, Samples>;
+  private stageMs = mapStages(() => new Samples(120));
   private droppedDecoded = 0;
   private errors = 0;
   private width = 0;
@@ -78,7 +78,7 @@ class PaneDecoder {
     if (!d || d.state !== 'configured') { this.seq.resync(); return; }
     const now = performance.now();
     this.decodeCalls.set(f.ptsUs, now);
-    const st = frameStages(f, performance.timeOrigin + now, clockOffsetMs);
+    const st = frameStages(f, wallMs(), clockOffsetMs);
     for (const k of STAGES) {
       const v = st[k];
       if (v !== null) this.stageMs[k].push(v);
@@ -144,7 +144,7 @@ class PaneDecoder {
       this.decodeCalls.delete(frame.timestamp);
       this.decodeMs.push(performance.now() - t0);
     }
-    const delay = frameDelayMs(performance.timeOrigin + performance.now(), clockOffsetMs, frame.timestamp);
+    const delay = frameDelayMs(wallMs(), clockOffsetMs, frame.timestamp);
     if (delay !== null) this.delayMs.push(delay);
     if (this.decodeCalls.size > 300) this.decodeCalls.clear(); // never leak on errors
     if (this.latest) { this.latest.close(); this.droppedDecoded++; }
@@ -195,7 +195,7 @@ class PaneDecoder {
       decodeP95: this.decodeMs.pct(0.95),
       delayP50: this.delayMs.pct(0.5),
       delayP95: this.delayMs.pct(0.95),
-      stages: Object.fromEntries(STAGES.map((k) => [k, { p50: this.stageMs[k].pct(0.5), p95: this.stageMs[k].pct(0.95) }])) as PaneStats['stages'],
+      stages: mapStages((k) => ({ p50: this.stageMs[k].pct(0.5), p95: this.stageMs[k].pct(0.95) })),
       droppedDecoded: this.droppedDecoded,
       droppedEncoded: this.seq.dropped,
       codec: this.codecStr,
