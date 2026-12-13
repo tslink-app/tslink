@@ -132,17 +132,19 @@ const STALL_RTT: Duration = Duration::from_millis(150);
 pub const WEAK_LEVEL: u32 = 400;
 const WEAK_CLEARS_AFTER: Duration = Duration::from_secs(5);
 const STARTUP: Duration = Duration::from_secs(2);
+const LOW_FOR: Duration = Duration::from_secs(3);
 
 #[derive(Debug)]
 pub struct LinkHealth {
     started: Instant,
     weak: bool,
     last_bad: Option<Instant>,
+    low_since: Option<Instant>,
 }
 
 impl LinkHealth {
     pub fn new(now: Instant) -> Self {
-        LinkHealth { started: now, weak: false, last_bad: None }
+        LinkHealth { started: now, weak: false, last_bad: None, low_since: None }
     }
 
     pub fn weak(&self) -> bool {
@@ -150,7 +152,12 @@ impl LinkHealth {
     }
 
     pub fn tick(&mut self, now: Instant, s: &Sample, level: u32) -> Option<bool> {
-        let blurry = level < WEAK_LEVEL && s.sent >= MOVING_FRAMES;
+        if level < WEAK_LEVEL && s.sent >= MOVING_FRAMES {
+            self.low_since.get_or_insert(now);
+        } else {
+            self.low_since = None;
+        }
+        let blurry = self.low_since.is_some_and(|t| now.duration_since(t) >= LOW_FOR);
         let starting = now.duration_since(self.started) < STARTUP;
         if !starting && (s.rtt >= STALL_RTT || blurry) {
             self.last_bad = Some(now);
@@ -399,12 +406,21 @@ mod link_health_tests {
     }
 
     #[test]
-    fn a_low_bitrate_counts_only_while_the_picture_moves() {
+    fn a_low_bitrate_counts_after_3_s_of_motion_at_it() {
         let (mut h, mut t) = started();
         assert!(ticks(&mut h, &mut t, 50, sample(5, 0, 0), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 15, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
         assert_eq!(ticks(&mut h, &mut t, 1, sample(5, 0, 12), WEAK_LEVEL - 1), [true]);
         let (mut h, mut t) = started();
         assert!(ticks(&mut h, &mut t, 50, sample(5, 0, 12), WEAK_LEVEL).is_empty());
+    }
+
+    #[test]
+    fn a_still_screen_restarts_the_low_bitrate_wait() {
+        let (mut h, mut t) = started();
+        assert!(ticks(&mut h, &mut t, 10, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 1, sample(5, 0, 0), WEAK_LEVEL - 1).is_empty());
+        assert!(ticks(&mut h, &mut t, 10, sample(5, 0, 12), WEAK_LEVEL - 1).is_empty());
     }
 
     #[test]

@@ -37,8 +37,8 @@ class DriveLogTest {
     }
 
     @Test fun perfAndPhoneLinesKeepTheirNumbersAsJson() {
-        val perf = JSONObject(DriveLog.jsonLine("""1797166671.488  1914  1920 I tslink-core: tslink_core::server: perf {"rtt":9.4,"fps_max":30}""")!!)
-        assertEquals(30, perf.getJSONObject("perf").getInt("fps_max"))
+        val perf = JSONObject(DriveLog.jsonLine("""1797166671.488  1914  1920 I tslink-core: tslink_core::server: perf {"rtt":9.4,"level":920}""")!!)
+        assertEquals(920, perf.getJSONObject("perf").getInt("level"))
         val phone = JSONObject(DriveLog.jsonLine("""1797166671.488  1914  1920 I tslink  : phone {"t":"phone","bat":76}""")!!)
         assertEquals(76, phone.getJSONObject("phone").getInt("bat"))
     }

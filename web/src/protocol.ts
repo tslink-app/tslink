@@ -67,6 +67,8 @@ export type PhoneMsg =
   /** Battery and mobile signal for the sidebar; missing parts couldn't be read. */
   | { t: 'phone'; bat?: number; chg?: boolean; sig?: number; net?: string; link?: string }
   | { t: 'link'; weak: boolean }
+  /** Phones before 0.3.2: the frame rate they cut to; under 60 counts as a weak link. */
+  | { t: 'fps'; max: number }
   /** What plays on the phone (or `none`). */
   | { t: 'media'; none?: boolean; pkg?: string; app?: string; title?: string; artist?: string; playing?: boolean; prev?: boolean; next?: boolean; art?: string }
   /** QR pairing: the real pairing code, for the car that showed the QR code. */
