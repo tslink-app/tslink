@@ -6,10 +6,11 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Build
 import android.util.Log
+import java.nio.ByteBuffer
 
 object Codecs {
     /** Highest format level for [configure] (all optional keys). */
-    const val TOP_LEVEL = 3
+    const val TOP_LEVEL = 4
 
     fun mime(codec: String): String = if (codec == "hevc") MediaFormat.MIMETYPE_VIDEO_HEVC else MediaFormat.MIMETYPE_VIDEO_AVC
 
@@ -70,7 +71,11 @@ object Codecs {
             // the sender has to skip frames.
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 10)
             for ((key, value) in optionalKeys(level)) {
-                if (value is Long) setLong(key, value) else setInteger(key, value.toInt())
+                when (value) {
+                    is String -> setString(key, value)
+                    is Long -> setLong(key, value)
+                    else -> setInteger(key, (value as Number).toInt())
+                }
             }
         }
         val level = firstAccepted(
@@ -86,9 +91,9 @@ object Codecs {
     /**
      * The optional format keys at [level] (0 = none, [TOP_LEVEL] = all), in
      * insertion order; each level adds to the one below. Long values go in
-     * with setLong, the rest with setInteger.
+     * with setLong, strings with setString, the rest with setInteger.
      */
-    fun optionalKeys(level: Int): Map<String, Number> = buildMap {
+    fun optionalKeys(level: Int): Map<String, Any> = buildMap {
         if (level >= 1) {
             // Static screen: resend the last frame every 100 ms so the car
             // stays in sync without a constant 60 fps stream.
@@ -104,7 +109,34 @@ object Codecs {
             // Keep the encoder clocked up between frames (lower encode latency).
             put(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE.toInt())
         }
+        if (level >= 4) put(MediaFormat.KEY_TEMPORAL_LAYERING, "android.generic.2")
     }
+
+    fun skippable(buf: ByteBuffer, offset: Int, size: Int, codec: String): Boolean {
+        val end = offset + size
+        var i = offset
+        while (i + 3 < end) {
+            if (buf.get(i).toInt() != 0 || buf.get(i + 1).toInt() != 0 || buf.get(i + 2).toInt() != 1) {
+                i++
+                continue
+            }
+            val header = buf.get(i + 3).toInt() and 0xff
+            if (codec == "hevc") {
+                val type = (header shr 1) and 0x3f
+                if (type < HEVC_FIRST_NON_VCL) return type <= HEVC_LAST_SUB_LAYER_NON_REF && type % 2 == 0
+            } else {
+                val type = header and 0x1f
+                if (type in H264_SLICE..H264_IDR) return type == H264_SLICE && (header shr 5) == 0
+            }
+            i += 3
+        }
+        return false
+    }
+
+    private const val HEVC_FIRST_NON_VCL = 32
+    private const val HEVC_LAST_SUB_LAYER_NON_REF = 14
+    private const val H264_SLICE = 1
+    private const val H264_IDR = 5
 
     /**
      * Calls [attempt] with [top], [top]-1, ... 0 until one doesn't throw, and

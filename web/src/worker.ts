@@ -42,6 +42,7 @@ class PaneDecoder {
   private gaps = new DrawGaps();
   private decodeMs = new Samples(600);
   private delayMs = new Samples(600);
+  private recentDelayMs = new Samples(120);
   private droppedDecoded = 0;
   private errors = 0;
   private width = 0;
@@ -138,7 +139,10 @@ class PaneDecoder {
       this.decodeMs.push(performance.now() - t0);
     }
     const delay = frameDelayMs(performance.timeOrigin + performance.now(), clockOffsetMs, frame.timestamp);
-    if (delay !== null) this.delayMs.push(delay);
+    if (delay !== null) {
+      this.delayMs.push(delay);
+      this.recentDelayMs.push(delay);
+    }
     if (this.decodeCalls.size > 300) this.decodeCalls.clear(); // never leak on errors
     if (this.latest) { this.latest.close(); this.droppedDecoded++; }
     this.latest = frame;
@@ -184,6 +188,7 @@ class PaneDecoder {
       decodeP95: this.decodeMs.pct(0.95),
       delayP50: this.delayMs.pct(0.5),
       delayP95: this.delayMs.pct(0.95),
+      delayRecentP95: this.recentDelayMs.pct(0.95),
       droppedDecoded: this.droppedDecoded,
       droppedEncoded: this.seq.dropped,
       codec: this.codecStr,
@@ -196,6 +201,7 @@ class PaneDecoder {
       stalls: this.gaps.stalls,
     };
     this.drawn = 0;
+    this.recentDelayMs.clear();
     return s;
   }
 }

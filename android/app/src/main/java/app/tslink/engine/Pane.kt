@@ -163,7 +163,11 @@ class Pane(
         val core = core()
         if (core == 0L) return
         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-        val flags = if (key) NativeCore.FLAG_KEY else 0
+        val flags = when {
+            key -> NativeCore.FLAG_KEY
+            Codecs.skippable(buf, info.offset, info.size, codec) -> NativeCore.FLAG_SKIPPABLE
+            else -> 0
+        }
         val cfg = config
         if (key && cfg != null && !startsWithParameterSets(buf, info.offset)) {
             // Encoder ignored PREPEND_HEADER_TO_SYNC_FRAMES: prepend SPS/PPS

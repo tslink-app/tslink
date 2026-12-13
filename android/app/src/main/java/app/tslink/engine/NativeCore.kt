@@ -15,6 +15,7 @@ object NativeCore {
     }
 
     const val FLAG_KEY = 1
+    const val FLAG_SKIPPABLE = 2
 
     @JvmStatic external fun nativeStart(port: Int, code: String, allow: String, listener: Listener): Long
     @JvmStatic external fun nativeSendFrame(handle: Long, pane: Int, buf: ByteBuffer, offset: Int, size: Int, ptsUs: Long, flags: Int): Boolean
