@@ -78,7 +78,7 @@ object Hotspot {
 
     fun link(): String? = runCatching {
         if (!watching || !carModeOn()) return null
-        linkLabel(instances.values.toList(), phoneWifiMhz(Shell.context.getSystemService(WifiManager::class.java)))
+        linkLabel(instances.values.toList(), phoneWifiMhz())
     }.getOrNull()
 
     private fun manager(): Any {
@@ -94,7 +94,7 @@ object Hotspot {
     fun start(car: Boolean): String {
         val tm = manager()
         val wm = Shell.context.getSystemService(WifiManager::class.java)
-        val wifiMhz = phoneWifiMhz(wm)
+        val wifiMhz = phoneWifiMhz()
         val channel = carHotspot5GhzChannel(Build.VERSION.SDK_INT, car, wifiMhz)
         if (car && channel == null) Log.i(TAG, "car hotspot: band left to Android (phone Wi-Fi $wifiMhz MHz)")
         for (ch in fiveGhzAttempts(channel)) {
@@ -109,8 +109,11 @@ object Hotspot {
         return startOnce(tm, car, null)
     }
 
-    @Suppress("DEPRECATION")
-    private fun phoneWifiMhz(wm: WifiManager): Int = runCatching { wm.connectionInfo.frequency }.getOrDefault(-1)
+    private fun phoneWifiMhz(): Int = runCatching {
+        val wifi = Shell.service("wifi", "android.net.wifi.IWifiManager")!!
+        val info = wifi.javaClass.getMethod("getConnectionInfo", String::class.java, String::class.java).invoke(wifi, Shell.PACKAGE, null)!!
+        info.call("getFrequency") as Int
+    }.onFailure { Log.d(TAG, "phone Wi-Fi frequency: ${Shell.cause(it)}") }.getOrDefault(-1)
 
     private fun fiveGhzConfig(wm: WifiManager, channel: Int): Any {
         val saved = WifiManager::class.java.getMethod("getSoftApConfiguration").invoke(wm)!!

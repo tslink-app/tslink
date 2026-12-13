@@ -141,12 +141,12 @@ class EngineService : IEngine.Stub() {
 
     override fun logs(): String {
         if (!fromTSLink()) return ""
-        val p = ProcessBuilder("logcat", "-d", "-t", "400", "-v", "time", "-s",
+        val p = ProcessBuilder("logcat", "-d", "-v", "time", "-s",
             "tslink", "tslink-core", "tslink-auto", "tslink-link", "tslink-notif")
             .redirectErrorStream(true).start()
-        val out = p.inputStream.bufferedReader().readText()
+        val out = p.inputStream.bufferedReader().readLines().takeLast(LOG_LINES)
         p.waitFor()
-        return out
+        return out.joinToString("\n")
     }
 
     override fun hotspotOff(): String = if (!fromTSLink()) "denied" else try {
@@ -200,6 +200,7 @@ class EngineService : IEngine.Stub() {
 
     private companion object {
         const val PAIRING_MS = 120_000L
+        const val LOG_LINES = 400
         const val UNINSTALL_CHECK_MS = 10_000L
         const val ROOT_ERROR = "error: Shizuku is running with root. TSLink needs it started without root: " +
             "stop Shizuku, then start it with Wireless debugging (or USB) instead of root."
