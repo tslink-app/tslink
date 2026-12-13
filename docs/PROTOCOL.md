@@ -132,19 +132,9 @@ Page -> phone:
   ms, with that pane's frames drawn, stalls so far and the p95 of each stage
   (decode; phone: capture to sent; first: sent to first byte; rest: first to
   last byte; wait: received to decode). Stage fields may be missing. The
-  phone only uses `p95` for the frame rate and writes the rest to its drive
-  log. The page only sends it once the phone has
-  put its clock in a ping echo (older phones close the session on unknown
-  messages). A report is late when it is more than 15 ms above the lowest
-  report of the last minute (the link's own floor: frames are queueing, not
-  just a slower link), but always above 35 ms and anything above 60 ms regardless. When two of the last three reports
-  are late, the phone stops sending skippable frames (60 fps becomes 30);
-  after two seconds, each report within 7.5 ms of the floor (at least 25 ms,
-  at most 50 ms) adds back a tenth of them (about 3 fps); anything in between holds.
-  A skippable frame is only left out if it comes less than 17.5 ms after the
-  last frame sent, so a 30 fps app or a lone update is never thinned, and one
-  that doesn't fit the send queue is dropped without waiting for a keyframe.
-  Never forwarded to the app.
+  phone writes it to its drive log and doesn't act on it. The page only sends
+  it once the phone has put its clock in a ping echo (older phones close the
+  session on unknown messages). Never forwarded to the app.
 - `layout`: the page decides pane sizes (main area = screen minus the app
   sidebar). Width and height must be even. The phone (re)creates one virtual
   display + encoder per pane.
@@ -316,9 +306,13 @@ phone's own Wi-Fi if it is on one, e.g. `car hotspot 5 GHz channel 40, 80 MHz
 · phone Wi-Fi 5 GHz channel 40 (same channel)`; the debug view shows it as
 `wifi`.
 
-`{"t":"fps","max":45}`: the phone changed how many frames a second it sends at
-most (30-60, after `delay` reports); a session starts at 60. The debug view
-shows it on the `rate` line.
+`{"t":"link","weak":true}`: the car link turned weak (`true`) or is fine again
+(`false`). Weak means a stall (a smoothed round trip of 150 ms or more) or,
+while the picture moves, a bitrate under 40% of the codec maximum; it clears
+after 5 s without either. A session starts fine, and its first 2 s (the link
+ramping up) never count. The page shows a short notice when it turns weak and
+a Wi-Fi icon by the clock until it clears; the debug view adds `link weak` to
+the `rate` line.
 
 `pane.front` (optional): the app the phone put back on that pane (the last
 one launched there, e.g. after a reconnect or a new layout). A page that

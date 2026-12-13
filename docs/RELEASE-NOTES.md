@@ -5,6 +5,14 @@ the car's Bluetooth.
 **Status: pre-release.** Tested in a 2023 Model 3 with a Pixel 9 Pro XL
 (Android 17).
 
+## New in 0.3.2
+
+- The phone always sends up to 60 fps: in the car the lower frame rate didn't
+  make the picture arrive faster, only less smooth. On a slow link the bitrate
+  still goes down.
+- The weak connection notice and Wi-Fi icon now show when the picture stalls or
+  the bitrate is low, and clear 5 s after the link recovers.
+
 ## New in 0.3.1
 
 - Fix: stopping TSLink or updating the app no longer crashes the phone engine

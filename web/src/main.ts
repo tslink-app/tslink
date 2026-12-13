@@ -10,7 +10,7 @@ import { formatCode, makeCert, weekStart } from './cert';
 import { ErrorWindow, fingerprint, LogRing, maskCode, resolveCode, shortUA, utcStamp } from './diag';
 import { afterClose, groupApps, refreshRecents, resumeAction, withFront } from './apps';
 import { accentFrom, textOn } from './theme';
-import { describe as describePhone, FULL_FPS, parsePhoneStatus, WEAK_LINK_TOAST, weakLinkStarts } from './phonestatus';
+import { describe as describePhone, parsePhoneStatus, WEAK_LINK_TOAST } from './phonestatus';
 import { parseMedia, subtitle, type NowPlaying } from './media';
 import { drawQr, newSecret, pairedCode, pairingView, qrModules, qrStatusText, qrText } from './pairing';
 import { PairSession } from './pairsession';
@@ -188,7 +188,7 @@ const conn = new Connection({
     performance.mark('tslink:session');
     firstFrameMarked = false;
     rtt.clear();
-    setMaxFps(60);
+    setWeakLink(false);
     for (const p of panes) {
       p.video = null;
       p.stats = null;
@@ -215,7 +215,7 @@ function send(m: PageMsg) {
 
 let phoneName = '';
 let phoneLink = '';
-let maxFps = 60;
+let weakLink = false;
 let rateKbps = 0;
 /** Set on each new session: the phone may have restarted with nothing on the pane. */
 let resumePending = false;
@@ -247,7 +247,7 @@ function onMessage(m: PhoneMsg) {
     case 'media': setMedia(parseMedia(m as Record<string, unknown>)); break;
     case 'phone': showPhoneStatus(m as Record<string, unknown>); break;
     case 'rate': rateKbps = Number(m.kbps) || 0; break;
-    case 'fps': setMaxFps(Number(m.max) || 60); break;
+    case 'link': setWeakLink(m.weak === true); break;
     case 'error': toast(`Phone: ${m.msg}`); break;
     case 'notif': {
       const n = sanitizeNotif(m);
@@ -691,10 +691,10 @@ $('help-pairing').addEventListener('click', () => showPairing(true));
 // The connection is waiting out its backoff: wake it now.
 $('help-retry').addEventListener('click', () => conn.restart());
 
-function setMaxFps(max: number) {
-  if (weakLinkStarts(maxFps, max)) toast(WEAK_LINK_TOAST, $('weak-link'));
-  maxFps = max;
-  $('weak-link').toggleAttribute('hidden', max >= FULL_FPS);
+function setWeakLink(weak: boolean) {
+  if (weak && !weakLink) toast(WEAK_LINK_TOAST, $('weak-link'));
+  weakLink = weak;
+  $('weak-link').toggleAttribute('hidden', !weak);
 }
 
 let toastTimer = 0;
@@ -1105,7 +1105,7 @@ function renderDebug() {
   const lines: string[] = [];
   lines.push(DEMO ? 'mode   demo' : `conn   ${lastStatus.s}${phoneName ? ` (${phoneName})` : ''}`);
   lines.push(`rtt    p50 ${ms(rtt.pct(0.5))}  p95 ${ms(rtt.pct(0.95))} ms`);
-  if (rateKbps) lines.push(`rate   ${(rateKbps / 1000).toFixed(1)} Mbit/s target, up to ${maxFps} fps`);
+  if (rateKbps) lines.push(`rate   ${(rateKbps / 1000).toFixed(1)} Mbit/s target${weakLink ? ', link weak' : ''}`);
   if (phoneLink) lines.push(`wifi   ${phoneLink}`);
   for (const p of panes) {
     const s = p.stats;

@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from 'vitest';
-import { describe, LINK_MAX, parsePhoneStatus, weakLinkStarts } from './phonestatus';
+import { describe, LINK_MAX, parsePhoneStatus } from './phonestatus';
 
 group('phone status', () => {
   it('reads the message', () => {
@@ -40,14 +40,5 @@ group('phone status', () => {
     expect(parsePhoneStatus({ link: 'x'.repeat(500) }).link).toHaveLength(LINK_MAX);
     expect(parsePhoneStatus({ link: 'a\nb' }).link).toBe('a b');
     expect(parsePhoneStatus({ link: 5 }).link).toBe('');
-  });
-});
-
-group('weakLinkStarts', () => {
-  it('pops up once when the phone first lowers the frame rate', () => {
-    expect(weakLinkStarts(60, 30)).toBe(true);
-    expect(weakLinkStarts(30, 33)).toBe(false);
-    expect(weakLinkStarts(45, 60)).toBe(false);
-    expect(weakLinkStarts(60, 60)).toBe(false);
   });
 });
