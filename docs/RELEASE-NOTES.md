@@ -5,6 +5,21 @@ the car's Bluetooth.
 **Status: pre-release.** Tested in a 2023 Model 3 with a Pixel 9 Pro XL
 (Android 17).
 
+## New in 0.3.0
+
+- The car hotspot runs on 5 GHz, on the same channel as the phone's own
+  Wi-Fi, so the car no longer lands on slow, crowded 2.4 GHz. Radar channels
+  fall back to the usual hotspot. TSLink's More section and the car page's
+  debug view show the band and channel.
+- On a slow link the phone lowers the frame rate (60 down to 30 fps, then back
+  up step by step) instead of freezing the picture; the car page shows a short
+  notice and a Wi-Fi icon while it does.
+- Lower delay: the car display runs at 60 Hz (it followed the phone's 120 Hz
+  screen and doubled the encoding time). The debug view splits the delay into
+  phone, network and decode.
+- Drive log: TSLink keeps a log with connection numbers per drive on the phone
+  (at most 50 MB) and shares it as a file from More > Log.
+
 ## Files
 
 | File | What it is |
