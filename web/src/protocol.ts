@@ -138,15 +138,11 @@ export interface PaneStats {
   stalls: number;
   delayP50: number | null;
   delayP95: number | null;
-  phoneP50: number | null;
-  phoneP95: number | null;
-  firstP50: number | null;
-  firstP95: number | null;
-  restP50: number | null;
-  restP95: number | null;
-  waitP50: number | null;
-  waitP95: number | null;
+  stages: Record<Stage, { p50: number | null; p95: number | null }>;
 }
+
+export const STAGES = ['phone', 'first', 'rest', 'wait'] as const;
+export type Stage = (typeof STAGES)[number];
 
 export type FromWorker =
   /** First frame drawn after a reset (session start). */

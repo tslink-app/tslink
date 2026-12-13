@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, frameStages, linkMs, PhoneClock, phoneMs, STALL_MS } from './stats';
+import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, frameStages, PhoneClock, phoneMs, STALL_MS } from './stats';
 
 const FRAME_MS = 1000 / 60;
 
@@ -123,18 +123,13 @@ describe('phoneMs', () => {
   });
 });
 
-describe('linkMs', () => {
-  it('sent to received through the clock offset', () => {
-    expect(linkMs(1_000, 5, 1_000_000)).toBe(5);
-  });
-
+describe('frameDelayMs with clock slack', () => {
   it('a few ms below zero is clock error: counted as 0', () => {
-    expect(linkMs(1_000, -4, 1_000_000)).toBe(0);
+    expect(frameDelayMs(1_000, -4, 1_000_000, 10)).toBe(0);
   });
 
-  it('far off or no clock: ignored', () => {
-    expect(linkMs(1_000, -50, 1_000_000)).toBeNull();
-    expect(linkMs(1_000, null, 1_000_000)).toBeNull();
+  it('far off: ignored', () => {
+    expect(frameDelayMs(1_000, -50, 1_000_000, 10)).toBeNull();
   });
 });
 

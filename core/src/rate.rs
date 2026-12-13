@@ -184,9 +184,8 @@ impl FrameShare {
     pub fn report(&mut self, now: Instant, delay_p95_ms: Option<f64>) -> Option<f64> {
         let d = delay_p95_ms?;
         let old = self.share;
-        while self.recent.len() >= FLOOR_REPORTS
-            || self.recent.front().is_some_and(|&(t, _)| now.duration_since(t) > DELAY_FLOOR_WINDOW)
-        {
+        self.recent.retain(|&(t, _)| now.duration_since(t) <= DELAY_FLOOR_WINDOW);
+        if self.recent.len() == FLOOR_REPORTS {
             self.recent.pop_front();
         }
         self.recent.push_back((now, d));
