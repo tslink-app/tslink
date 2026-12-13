@@ -1,11 +1,13 @@
 package app.tslink.auto
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import app.tslink.engine.carHotspot5GhzChannel
 import app.tslink.engine.hasCarAddress
 import app.tslink.engine.hotspotNeedsStart
 import app.tslink.engine.isHotspotInterface
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CarReceiverTest {
@@ -65,5 +67,31 @@ class CarStopJobTest {
         assertFalse(hotspotNeedsStart(on = true, carUp = true))
         assertTrue(hotspotNeedsStart(on = true, carUp = false))
         assertTrue(hotspotNeedsStart(on = false, carUp = true))
+    }
+
+    @Test fun onlyTheCarHotspotOnAndroid16AndLaterAsksFor5Ghz() {
+        assertEquals(0, carHotspot5GhzChannel(sdk = 36, car = true, phoneWifiMhz = -1))
+        assertEquals(0, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = -1))
+        assertNull(carHotspot5GhzChannel(sdk = 35, car = true, phoneWifiMhz = -1))
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = false, phoneWifiMhz = -1))
+    }
+
+    @Test fun carHotspotSharesThePhonesOwn5GhzChannel() {
+        assertEquals(36, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5180))
+        assertEquals(40, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5200))
+        assertEquals(48, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5240))
+        assertEquals(149, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5745))
+        assertEquals(165, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5825))
+    }
+
+    @Test fun phoneOnARadarChannelLeavesTheBandToAndroid() {
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5260))
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5500))
+        assertNull(carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5720))
+    }
+
+    @Test fun phoneOn2Point4Or6GhzStillAsksForAny5GhzChannel() {
+        assertEquals(0, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 2437))
+        assertEquals(0, carHotspot5GhzChannel(sdk = 37, car = true, phoneWifiMhz = 5955))
     }
 }

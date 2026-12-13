@@ -2,7 +2,10 @@ package app.tslink.engine
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.net.wifi.WifiManager
+import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import java.lang.reflect.Proxy
 import java.net.NetworkInterface
 import java.util.concurrent.CountDownLatch
@@ -19,6 +22,8 @@ import java.util.function.Supplier
 object Hotspot {
     const val PHONE = "9.9.0.1"
     private const val TETHERING_WIFI = 0
+    private const val BAND_5GHZ = 2
+    private const val TAG = "tslink"
     private const val OFF_POLLS = 15
     private const val OFF_POLL_MS = 200L
 
@@ -34,6 +39,35 @@ object Hotspot {
     /** Restart the hotspot: on the fixed car subnet, or normal (car = false). */
     fun start(car: Boolean): String {
         val tm = manager()
+        val wm = Shell.context.getSystemService(WifiManager::class.java)
+        val channel = carHotspot5GhzChannel(Build.VERSION.SDK_INT, car, phoneWifiMhz(wm))
+        val fiveGhz = channel?.let { ch ->
+            runCatching { fiveGhzConfig(wm, ch) }.onFailure { Log.w(TAG, "5 GHz hotspot config: ${Shell.cause(it)}") }.getOrNull()
+        }
+        if (fiveGhz != null) {
+            val result = runCatching { startOnce(tm, car, fiveGhz) }.getOrElse { "failed: ${Shell.cause(it)}" }
+            if (result == "ok") return result
+            Log.w(TAG, "5 GHz car hotspot (channel $channel) refused ($result): band left to Android")
+        }
+        return startOnce(tm, car, null)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun phoneWifiMhz(wm: WifiManager): Int = runCatching { wm.connectionInfo.frequency }.getOrDefault(-1)
+
+    private fun fiveGhzConfig(wm: WifiManager, channel: Int): Any {
+        val saved = WifiManager::class.java.getMethod("getSoftApConfiguration").invoke(wm)!!
+        val builder = Class.forName("android.net.wifi.SoftApConfiguration\$Builder")
+        val b = builder.getConstructor(saved.javaClass).newInstance(saved)
+        if (channel == 0) {
+            builder.getMethod("setBand", Int::class.javaPrimitiveType).invoke(b, BAND_5GHZ)
+        } else {
+            builder.getMethod("setChannel", Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).invoke(b, channel, BAND_5GHZ)
+        }
+        return builder.getMethod("build").invoke(b)!!
+    }
+
+    private fun startOnce(tm: Any, car: Boolean, softAp: Any?): String {
         stop(tm)
         Thread.sleep(1500)
         val builderClass = Class.forName("android.net.TetheringManager\$TetheringRequest\$Builder")
@@ -45,6 +79,7 @@ object Hotspot {
         }
         builderClass.getMethod("setExemptFromEntitlementCheck", Boolean::class.javaPrimitiveType).invoke(b, true)
         builderClass.getMethod("setShouldShowEntitlementUi", Boolean::class.javaPrimitiveType).invoke(b, false)
+        if (softAp != null) builderClass.getMethod("setSoftApConfiguration", softAp.javaClass).invoke(b, softAp)
         val request = builderClass.getMethod("build").invoke(b)
 
         val cbClass = Class.forName("android.net.TetheringManager\$StartTetheringCallback")
@@ -94,3 +129,10 @@ internal fun isHotspotInterface(name: String) = name.startsWith("ap") || name.st
 
 /** Already up in car mode: restarting would only drop the car's Wi-Fi. */
 internal fun hotspotNeedsStart(on: Boolean, carUp: Boolean) = !(on && carUp)
+
+internal fun carHotspot5GhzChannel(sdk: Int, car: Boolean, phoneWifiMhz: Int): Int? = when {
+    !car || sdk < 36 -> null
+    phoneWifiMhz in 5260..5720 -> null
+    phoneWifiMhz in 5150..5895 -> (phoneWifiMhz - 5000) / 5
+    else -> 0
+}
