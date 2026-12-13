@@ -129,7 +129,7 @@ impl RateControl {
 }
 
 const STALL_RTT: Duration = Duration::from_millis(150);
-pub const WEAK_LEVEL: u32 = 400;
+const WEAK_LEVEL: u32 = 400;
 const WEAK_CLEARS_AFTER: Duration = Duration::from_secs(5);
 const STARTUP: Duration = Duration::from_secs(2);
 const LOW_FOR: Duration = Duration::from_secs(3);
@@ -355,13 +355,6 @@ mod tests {
         run(&mut rc, &mut t, 5, clean(50));
         assert!(rc.level() > settled || rc.level() == MAX_LEVEL);
     }
-}
-
-#[cfg(test)]
-mod link_health_tests {
-    use super::*;
-
-    const MS: Duration = Duration::from_millis(1);
 
     fn sample(rtt_ms: u64, dropped: u32, sent: u32) -> Sample {
         Sample { rtt: Duration::from_millis(rtt_ms), dropped, sent, queued: 0, queue_capacity: 6 }
