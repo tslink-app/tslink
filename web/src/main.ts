@@ -189,7 +189,10 @@ const conn = new Connection({
     performance.mark('tslink:session');
     firstFrameMarked = false;
     rtt.clear();
-    for (const p of panes) p.video = null;
+    for (const p of panes) {
+      p.video = null;
+      p.stats = null;
+    }
     toWorker({ type: 'reset' });
     setMedia(null); // the phone sends what plays after hello
     // Banners of the previous session would never get their notif-gone.

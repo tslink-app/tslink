@@ -115,7 +115,7 @@ object Codecs {
     fun skippable(buf: ByteBuffer, offset: Int, size: Int, codec: String): Boolean {
         val end = offset + size
         var i = offset
-        while (i + 3 < end) {
+        while (i + 4 < end) {
             if (buf.get(i).toInt() != 0 || buf.get(i + 1).toInt() != 0 || buf.get(i + 2).toInt() != 1) {
                 i++
                 continue
@@ -123,7 +123,8 @@ object Codecs {
             val header = buf.get(i + 3).toInt() and 0xff
             if (codec == "hevc") {
                 val type = (header shr 1) and 0x3f
-                if (type < HEVC_FIRST_NON_VCL) return type <= HEVC_LAST_SUB_LAYER_NON_REF && type % 2 == 0
+                val temporalId = (buf.get(i + 4).toInt() and 7) - 1
+                if (type < HEVC_FIRST_NON_VCL) return type <= HEVC_LAST_SUB_LAYER_NON_REF && type % 2 == 0 && temporalId > 0
             } else {
                 val type = header and 0x1f
                 if (type in H264_SLICE..H264_IDR) return type == H264_SLICE && (header shr 5) == 0
