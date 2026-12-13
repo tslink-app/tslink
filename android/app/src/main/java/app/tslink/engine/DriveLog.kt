@@ -5,6 +5,8 @@ import android.util.Log
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -36,7 +38,7 @@ object DriveLog {
             privateTo(file, 0b110_000_000)
             val p = ProcessBuilder(listOf("logcat", "-v", "epoch", "-T", "1", "-s") + TAGS).redirectErrorStream(true).start()
             logcat = p
-            thread(name = "drive-log", isDaemon = true) { copy(p, file) }
+            thread(name = "drive-log", isDaemon = true) { copy(p.inputStream, file) }
             Log.i(TAG, "drive log: ${file.name}")
         } catch (t: Throwable) {
             Log.w(TAG, "drive log: $t")
@@ -70,10 +72,15 @@ object DriveLog {
 
     private fun privateTo(f: File, mode: Int) = Os.chmod(f.path, mode)
 
-    private fun copy(p: Process, file: File) {
+    fun copy(input: InputStream, file: File) = try {
+        copyLines(input, file)
+    } catch (_: IOException) {
+    }
+
+    private fun copyLines(input: InputStream, file: File) {
         var written = file.length()
         FileOutputStream(file, true).bufferedWriter().use { out ->
-            p.inputStream.bufferedReader().forEachLine { line ->
+            input.bufferedReader().forEachLine { line ->
                 val json = jsonLine(line) ?: return@forEachLine
                 if (written >= FILE_BYTES) return@forEachLine
                 val text = if (written + json.length + 1 >= FILE_BYTES) {

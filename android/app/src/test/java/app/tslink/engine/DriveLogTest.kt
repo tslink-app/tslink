@@ -7,12 +7,26 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.io.InputStream
+import java.io.InterruptedIOException
 
 class DriveLogTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private fun file(name: String, bytes: Int, modified: Long = 0) =
         tmp.newFile(name).apply { writeBytes(ByteArray(bytes)); setLastModified(modified) }
+
+    @Test fun stoppingLogcatMidReadKeepsWhatWasCopied() {
+        val first = "1797166671.488  1914  1920 I tslink  : session up\n".toByteArray()
+        val input = object : InputStream() {
+            var pos = 0
+            override fun read(): Int =
+                if (pos < first.size) first[pos++].toInt() else throw InterruptedIOException("read interrupted by close() on another thread")
+        }
+        val out = tmp.newFile("drive.jsonl")
+        DriveLog.copy(input, out)
+        assertEquals("session up", JSONObject(out.readLines().single()).getString("msg"))
+    }
 
     @Test fun logLineBecomesJson() {
         val o = JSONObject(DriveLog.jsonLine("1797166671.488  1914  1920 I tslink  : session up: 9.9.0.2:4433")!!)
