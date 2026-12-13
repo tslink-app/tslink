@@ -41,4 +41,6 @@ export const WEAK_LINK_TOAST = 'Weak connection. The picture may freeze or blur.
 
 export const weakLinkStarts = (was: boolean, weak: boolean) => weak && !was;
 
-export const linkIsWeak = (m: Record<string, unknown>) => (m.t === 'fps' ? Number(m.max) < 60 : m.weak === true);
+const FULL_FPS = 60;
+
+export const linkIsWeak = (m: Record<string, unknown>) => (m.t === 'fps' ? Number(m.max) < FULL_FPS : m.weak === true);
