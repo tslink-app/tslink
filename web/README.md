@@ -52,13 +52,13 @@ Pairing and Retry now buttons.
 ## Demo mode
 
 `?demo=1` needs no phone: it plays `public/demo/clip.h264` (Annex B H.264,
-1920x1200@60, not in git — copy it from `../spike/clip.h264`) through the
+1920x1200@60, not in git; `../dev/gen-clip.sh` makes it) through the
 same worker decode path at 60 fps, looping, with a fake app list. Fake
 notification banners arrive 3-11 s after start (a call banner stays until
 25 s); tapping one shows a toast instead of sending `notif-open`.
 
 ```sh
-cp ../spike/clip.h264 public/demo/
+../dev/gen-clip.sh
 npm run dev   # open http://localhost:5173/?demo=1
 ```
 

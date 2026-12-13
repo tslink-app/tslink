@@ -12,7 +12,6 @@ enum class AppSize(val shortDp: Int) { NORMAL(600), COMPACT(640) }
  * tablet layout it then needs more logical pixels than the stream has, and
  * Android scales them down. 600 dp is the narrowest side at which Android
  * treats it as a tablet and lets portrait-locked apps fill it.
- * (docs/superpowers/specs/2026-11-23-app-layout-density-design.md)
  */
 object CarSize {
     const val MAX_OVERRIDES = 64

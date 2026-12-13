@@ -1,5 +1,4 @@
-//! QR pairing over one waiting connection (docs/superpowers/specs/
-//! 2026-11-16-pairing-session-design.md). The car page and the phone share a
+//! QR pairing over one waiting connection. The car page and the phone share a
 //! one-time secret through the QR code only; from it both derive a tag (which
 //! waiting connection is the page that showed the QR) and a key that seals the
 //! real pairing code. The pairing port's certificate is public, so secrecy

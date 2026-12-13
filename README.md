@@ -86,9 +86,8 @@ Tests: `cargo test` (core), `./gradlew testDebugUnitTest` (app),
 `node dev/e2e.mjs --code <pairing code>` (see the file header).
 
 Development helpers in `dev/`: run the engine on an emulator over adb
-(`emu-engine.sh`) or through Shizuku (`shizuku-engine.sh`). `spike/` holds the
-original benchmark page and a Wi-Fi link simulator (`netsim`) used for
-testing.
+(`emu-engine.sh`) or through Shizuku (`shizuku-engine.sh`), and generate the
+car page's demo clip (`gen-clip.sh`).
 
 ## Releases
 
@@ -127,8 +126,6 @@ no APK in releases: build the app yourself.
 
 - [docs/CAR-TEST.md](docs/CAR-TEST.md): first car test, step by step
 - [docs/PROTOCOL.md](docs/PROTOCOL.md): wire protocol, certificate, limits
-- [docs/qa/](docs/qa/): what was tested per milestone and what was fixed
-- [spike/docs/RESULTS.md](spike/docs/RESULTS.md): early benchmarks and design findings
 
 ## License
 
