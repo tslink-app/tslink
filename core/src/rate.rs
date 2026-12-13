@@ -529,10 +529,22 @@ mod frame_share_tests {
     fn holds_between_clean_and_late_and_without_frames() {
         let t = Instant::now();
         let mut fs = FrameShare::new(t);
-        fs.report(t + SEC * 5, Some(30.0));
+        at_30(&mut fs, t + SEC);
+        assert_eq!(fs.report(t + SEC * 4, Some(30.0)), None);
+        assert_eq!(fs.report(t + SEC * 5, None), None);
         assert_eq!(fs.report(t + SEC * 6, Some(30.0)), None);
-        assert_eq!(fs.report(t + SEC * 7, None), None);
-        assert_eq!(fs.share, 1.0);
+        assert_eq!(fs.share, 0.0);
+    }
+
+    #[test]
+    fn a_slow_link_climbs_back_only_under_50_ms() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        fs.report(t, Some(55.0));
+        fs.report(t + SEC, Some(61.0));
+        assert_eq!(fs.report(t + SEC * 2, Some(61.0)), Some(0.0));
+        assert_eq!(fs.report(t + SEC * 4, Some(52.0)), None);
+        assert_eq!(fs.report(t + SEC * 5, Some(49.0)), Some(SHARE_STEP));
     }
 
     #[test]

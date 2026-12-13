@@ -90,6 +90,18 @@ export function linkMs(nowMs: number, offsetMs: number | null, sendUs: number): 
   return d >= -CLOCK_SLACK_MS && d <= MAX_DELAY_MS ? Math.max(0, d) : null;
 }
 
+export interface ReceivedFrame { ptsUs: number; sendUs: number; firstMs: number; atMs: number }
+
+export function frameStages(f: ReceivedFrame, decodeAtMs: number, offsetMs: number | null) {
+  const received = f.atMs > 0;
+  return {
+    phone: phoneMs(f.ptsUs, f.sendUs),
+    first: received ? linkMs(f.firstMs, offsetMs, f.sendUs) : null,
+    rest: received ? f.atMs - f.firstMs : null,
+    wait: received ? decodeAtMs - f.atMs : null,
+  };
+}
+
 export function phoneMs(ptsUs: number, sendUs: number): number | null {
   const d = (sendUs - ptsUs) / 1000;
   return d >= 0 && d <= MAX_DELAY_MS ? d : null;
