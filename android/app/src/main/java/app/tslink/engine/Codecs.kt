@@ -75,6 +75,7 @@ object Codecs {
                 when (value) {
                     is String -> setString(key, value)
                     is Long -> setLong(key, value)
+                    is Float -> setFloat(key, value)
                     else -> setInteger(key, (value as Number).toInt())
                 }
             }
@@ -99,6 +100,7 @@ object Codecs {
             // Static screen: resend the last frame every 100 ms so the car
             // stays in sync without a constant 60 fps stream.
             put(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+            put(MediaFormat.KEY_MAX_FPS_TO_ENCODER, FPS.toFloat())
         }
         if (level >= 2) {
             put(MediaFormat.KEY_MAX_B_FRAMES, 0)

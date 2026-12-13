@@ -109,13 +109,16 @@ object Hotspot {
         return startOnce(tm, car, null)
     }
 
-    @Volatile private var wifiReadFailed = false
+    private val connectionInfo by lazy {
+        runCatching {
+            val wifi = Shell.service("wifi", "android.net.wifi.IWifiManager")!!
+            val get = wifi.javaClass.getMethod("getConnectionInfo", String::class.java, String::class.java)
+            val read: () -> Any = { get.invoke(wifi, Shell.PACKAGE, null)!! }
+            read
+        }.onFailure { Log.w(TAG, "no Wi-Fi service: ${Shell.cause(it)}") }.getOrNull()
+    }
 
-    private fun phoneWifiMhz(): Int = runCatching {
-        val wifi = Shell.service("wifi", "android.net.wifi.IWifiManager")!!
-        val info = wifi.javaClass.getMethod("getConnectionInfo", String::class.java, String::class.java).invoke(wifi, Shell.PACKAGE, null)!!
-        info.call("getFrequency") as Int
-    }.onFailure { if (!wifiReadFailed) Log.w(TAG, "phone Wi-Fi frequency: ${Shell.cause(it)}"); wifiReadFailed = true }.getOrDefault(-1)
+    private fun phoneWifiMhz(): Int = runCatching { connectionInfo!!().call("getFrequency") as Int }.getOrDefault(-1)
 
     private fun fiveGhzConfig(wm: WifiManager, channel: Int): Any {
         val saved = WifiManager::class.java.getMethod("getSoftApConfiguration").invoke(wm)!!

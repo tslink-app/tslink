@@ -128,8 +128,7 @@ class Pane(
             runCatching {
                 val config = VirtualDisplayConfig.Builder("tslink-$id", width, height, dpi)
                     .setSurface(surface).setFlags(flags).setRequestedRefreshRate(Codecs.FPS.toFloat()).build()
-                return DisplayManager::class.java.getMethod("createVirtualDisplay", VirtualDisplayConfig::class.java)
-                    .invoke(dm, config) as VirtualDisplay
+                dm.createVirtualDisplay(config)?.let { return it }
             }.onFailure { Log.w(TAG, "pane $id: no ${Codecs.FPS} fps display, using the default: ${Shell.cause(it)}") }
         }
         return dm.createVirtualDisplay("tslink-$id", width, height, dpi, surface, flags)

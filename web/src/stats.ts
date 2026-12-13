@@ -1,4 +1,4 @@
-import { type Stage } from './protocol';
+import { STAGES, type Stage } from './protocol';
 /** Fixed-size window of samples with percentiles. */
 export class Samples {
   private buf: number[] = [];
@@ -92,13 +92,18 @@ export function phoneMs(ptsUs: number, sendUs: number): number | null {
 
 export interface ReceivedFrame { ptsUs: number; sendUs: number; firstMs: number; atMs: number }
 
+export const wallMs = () => performance.timeOrigin + performance.now();
+
+export const mapStages = <T>(fn: (stage: Stage) => T) => Object.fromEntries(STAGES.map((k) => [k, fn(k)])) as Record<Stage, T>;
+
 export function frameStages(f: ReceivedFrame, decodeAtMs: number, offsetMs: number | null): Record<Stage, number | null> {
-  const received = f.atMs > 0;
+  const phone = phoneMs(f.ptsUs, f.sendUs);
+  if (!f.atMs) return { phone, first: null, rest: null, wait: null };
   return {
-    phone: phoneMs(f.ptsUs, f.sendUs),
-    first: received ? frameDelayMs(f.firstMs, offsetMs, f.sendUs, CLOCK_SLACK_MS) : null,
-    rest: received ? f.atMs - f.firstMs : null,
-    wait: received ? decodeAtMs - f.atMs : null,
+    phone,
+    first: frameDelayMs(f.firstMs, offsetMs, f.sendUs, CLOCK_SLACK_MS),
+    rest: f.atMs - f.firstMs,
+    wait: decodeAtMs - f.atMs,
   };
 }
 
