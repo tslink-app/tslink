@@ -60,6 +60,7 @@ export class DrawGaps {
 
 export const CLOCK_WINDOW_MS = 5000;
 const MAX_DELAY_MS = 10_000;
+const CLOCK_SLACK_MS = 10;
 
 export class PhoneClock {
   private echoes: { sentMs: number; rttMs: number; offsetMs: number }[] = [];
@@ -81,6 +82,12 @@ export function frameDelayMs(nowMs: number, offsetMs: number | null, ptsUs: numb
   if (offsetMs === null) return null;
   const d = nowMs + offsetMs - ptsUs / 1000;
   return d >= 0 && d <= MAX_DELAY_MS ? d : null;
+}
+
+export function linkMs(nowMs: number, offsetMs: number | null, sendUs: number): number | null {
+  if (offsetMs === null) return null;
+  const d = nowMs + offsetMs - sendUs / 1000;
+  return d >= -CLOCK_SLACK_MS && d <= MAX_DELAY_MS ? Math.max(0, d) : null;
 }
 
 export function phoneMs(ptsUs: number, sendUs: number): number | null {

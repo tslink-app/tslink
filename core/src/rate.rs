@@ -133,7 +133,10 @@ const TARGET_DELAY_MS: f64 = 35.0;
 const CLEAN_DELAY_MS: f64 = 25.0;
 const QUEUE_MS: f64 = 15.0;
 const CLEAN_QUEUE_MS: f64 = 7.5;
+const LATE_CEILING_MS: f64 = 60.0;
+const CLEAN_CEILING_MS: f64 = 50.0;
 const DELAY_FLOOR_WINDOW: Duration = Duration::from_secs(60);
+const FLOOR_REPORTS: usize = 120;
 const SHARE_STEP: f64 = 0.1;
 const HOLD_AFTER_CUT: Duration = Duration::from_secs(2);
 const INCREASE_EVERY: Duration = Duration::from_secs(1);
@@ -181,18 +184,20 @@ impl FrameShare {
     pub fn report(&mut self, now: Instant, delay_p95_ms: Option<f64>) -> Option<f64> {
         let d = delay_p95_ms?;
         let old = self.share;
-        while self.recent.front().is_some_and(|&(t, _)| now.duration_since(t) > DELAY_FLOOR_WINDOW) {
+        while self.recent.len() >= FLOOR_REPORTS
+            || self.recent.front().is_some_and(|&(t, _)| now.duration_since(t) > DELAY_FLOOR_WINDOW)
+        {
             self.recent.pop_front();
         }
         self.recent.push_back((now, d));
         let floor = self.recent.iter().map(|&(_, d)| d).fold(f64::INFINITY, f64::min);
-        let late = d > TARGET_DELAY_MS.max(floor + QUEUE_MS);
+        let late = d > (floor + QUEUE_MS).clamp(TARGET_DELAY_MS, LATE_CEILING_MS);
         self.late = ((self.late << 1) | late as u8) & ((1 << REPORTS) - 1);
         if self.late.count_ones() >= LATE_REPORTS {
             self.last_cut = Some(now);
             self.late = 0;
             self.share = 0.0;
-        } else if d < CLEAN_DELAY_MS.max(floor + CLEAN_QUEUE_MS) {
+        } else if d < (floor + CLEAN_QUEUE_MS).clamp(CLEAN_DELAY_MS, CLEAN_CEILING_MS) {
             let settled = self.last_cut.is_none_or(|t| now.duration_since(t) >= HOLD_AFTER_CUT);
             if settled && now.duration_since(self.last_increase) >= INCREASE_EVERY {
                 self.last_increase = now;
@@ -562,6 +567,24 @@ mod frame_share_tests {
         assert_eq!(fs.report(t + SEC * 62, Some(40.0)), None);
         assert_eq!(fs.report(t + SEC * 63, Some(40.0)), None);
         assert_eq!(fs.share, 1.0);
+    }
+
+    #[test]
+    fn a_link_queueing_from_the_first_report_is_still_cut() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        fs.report(t, Some(70.0));
+        assert_eq!(fs.report(t + SEC, Some(72.0)), Some(0.0));
+    }
+
+    #[test]
+    fn a_flood_of_reports_keeps_a_bounded_history() {
+        let t = Instant::now();
+        let mut fs = FrameShare::new(t);
+        for i in 0..10_000 {
+            fs.report(t + Duration::from_micros(i), Some(20.0));
+        }
+        assert_eq!(fs.recent.len(), FLOOR_REPORTS);
     }
 
     #[test]

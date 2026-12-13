@@ -8,7 +8,7 @@ import {
   type FromWorker, type PaneStats, type ToWorker,
 } from './protocol';
 import { Reorderer } from './reorder';
-import { delayReport, DrawGaps, frameDelayMs, phoneMs, Samples } from './stats';
+import { delayReport, DrawGaps, frameDelayMs, linkMs, phoneMs, Samples } from './stats';
 
 const scope = self as unknown as {
   postMessage(m: FromWorker): void;
@@ -40,7 +40,7 @@ class PaneDecoder {
   // Stats.
   private drawn = 0;
   private gaps = new DrawGaps();
-  private decodeMs = new Samples(600);
+  private decodeMs = new Samples(120);
   private delayMs = new Samples(120);
   private phoneMs = new Samples(120);
   private firstMs = new Samples(120);
@@ -84,7 +84,7 @@ class PaneDecoder {
     if (f.atMs) {
       this.waitMs.push(performance.timeOrigin + now - f.atMs);
       this.restMs.push(f.atMs - f.firstMs);
-      const first = frameDelayMs(f.firstMs, clockOffsetMs, f.sendUs);
+      const first = linkMs(f.firstMs, clockOffsetMs, f.sendUs);
       if (first !== null) this.firstMs.push(first);
     }
     const phone = phoneMs(f.ptsUs, f.sendUs);
@@ -186,7 +186,7 @@ class PaneDecoder {
   reset() {
     this.seq.reset();
     this.gaps.reset();
-    for (const w of [this.delayMs, this.phoneMs, this.firstMs, this.restMs, this.waitMs]) w.clear();
+    for (const w of [this.delayMs, this.phoneMs, this.firstMs, this.restMs, this.waitMs, this.decodeMs]) w.clear();
   }
 
   stats(): PaneStats {
@@ -217,7 +217,7 @@ class PaneDecoder {
       stalls: this.gaps.stalls,
     };
     this.drawn = 0;
-    for (const w of [this.delayMs, this.phoneMs, this.firstMs, this.restMs, this.waitMs]) w.clear();
+    for (const w of [this.delayMs, this.phoneMs, this.firstMs, this.restMs, this.waitMs, this.decodeMs]) w.clear();
     return s;
   }
 }

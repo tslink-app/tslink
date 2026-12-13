@@ -904,13 +904,14 @@ async fn send_frames(conn: Arc<Connection>, mut rx: mpsc::Receiver<Frame>) {
     while let Some(f) = rx.recv().await {
         let Ok(permit) = permits.clone().acquire_owned().await else { break };
         let Ok(opening) = conn.open_uni().await else { break };
-        let seq = seqs.entry(f.pane).or_insert(0);
-        let header = encode_header(f.flags, f.pane, *seq, f.pts_us, monotonic_us());
-        *seq = seq.wrapping_add(1);
+        let next = seqs.entry(f.pane).or_insert(0);
+        let seq = *next;
+        *next = next.wrapping_add(1);
         let key = f.flags & FLAG_KEY != 0;
         tokio::spawn(async move {
             let _permit = permit;
             if let Ok(mut s) = opening.await {
+                let header = encode_header(f.flags, f.pane, seq, f.pts_us, monotonic_us());
                 // Decoding is strictly in order, so send oldest first; a
                 // keyframe unblocks a waiting decoder, so it goes ahead.
                 s.set_priority(if key { 1 } else { 0 });
