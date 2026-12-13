@@ -102,7 +102,8 @@ export type PageMsg =
   | { t: 'close'; pane: number; pkg: string }
   | { t: 'close-all'; pane: number }
   /** Per-app size overrides (hold menu); an app not listed is Normal. */
-  | { t: 'app-sizes'; apps: AppSizes };
+  | { t: 'app-sizes'; apps: AppSizes }
+  | { t: 'delay'; p95: number };
 
 // ---- main thread <-> decode worker ----
 
@@ -136,6 +137,7 @@ export interface PaneStats {
   stalls: number;
   delayP50: number | null;
   delayP95: number | null;
+  delayRecentP95: number | null;
 }
 
 export type FromWorker =

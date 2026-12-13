@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLOCK_WINDOW_MS, DrawGaps, frameDelayMs, PhoneClock, STALL_MS } from './stats';
+import { CLOCK_WINDOW_MS, delayReport, DrawGaps, frameDelayMs, PhoneClock, STALL_MS } from './stats';
 
 const FRAME_MS = 1000 / 60;
 
@@ -105,5 +105,16 @@ describe('frameDelayMs', () => {
     expect(frameDelayMs(1030, null, 4_999_990_000)).toBeNull();
     expect(frameDelayMs(1030, 5_000_000 - 1000, 5_000_100_000)).toBeNull();
     expect(frameDelayMs(1030, 5_000_000 - 1000, 4_000_000_000)).toBeNull();
+  });
+});
+
+describe('delayReport', () => {
+  it('is the worst pane, to a tenth of a ms', () => {
+    expect(delayReport([12.34, null, 40.06])).toBe(40.1);
+  });
+
+  it('is null when no pane drew a frame', () => {
+    expect(delayReport([null, null])).toBeNull();
+    expect(delayReport([])).toBeNull();
   });
 });

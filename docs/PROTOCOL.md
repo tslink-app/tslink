@@ -30,7 +30,7 @@ Phone (engine) <-> car page (Tesla browser) over WebTransport (HTTP/3, QUIC).
    | offset | size | field |
    |---|---|---|
    | 0 | 1 | kind: `1` = video |
-   | 1 | 1 | flags: bit0 `1` = keyframe (other bits reserved, 0) |
+   | 1 | 1 | flags: bit0 `1` = keyframe, bit1 `2` = skippable (no later frame refers to it; the phone may leave it out under load, other bits reserved, 0) |
    | 2 | 2 | pane id (u16) |
    | 4 | 4 | seq (u32, per pane, starts at 0 per session) |
    | 8 | 8 | pts in microseconds (u64, encoder clock) |
@@ -50,9 +50,12 @@ Phone (engine) <-> car page (Tesla browser) over WebTransport (HTTP/3, QUIC).
    Header golden vector (hex, 24 bytes): kind 1, flags 1, pane 0x0102, seq
    0xFFFFFFFE, pts 2^40+5, send 123456789 ->
    `01 01 0102 fffffffe 0000010000000005 00000000075bcd15`.
-3. **Datagrams**: anything the page sends is echoed back unchanged. Page sends
-   a 8-byte little-endian f64 `performance.now()` every 20 ms (RTT + Wi-Fi
-   keepalive).
+3. **Datagrams**: the page sends 16 bytes every 20 ms (RTT + Wi-Fi keepalive):
+   a little-endian f64 `performance.now()`, then 8 zero bytes. The phone echoes
+   it with bytes 8..16 set to its monotonic clock in microseconds (u64 little
+   endian, the same clock as the frame pts), so the page can map frame
+   timestamps to its own clock. Anything else is echoed back unchanged (older
+   pages send 8 bytes).
 
 ## Authentication (required, before anything else)
 
@@ -123,6 +126,11 @@ Page -> phone:
 - `app-sizes`: `{"t":"app-sizes","apps":{"<package>":"compact"}}`, the per-app
   Size overrides from the hold menu (an app not listed is Normal; at most 64).
   Sent before the first `layout` of a session and on every change.
+- `delay`: `{"t":"delay","p95":41.5}`, once a second while frames arrive: the
+  worst pane's 95th percentile of capture-on-the-phone to decoded-on-the-page
+  time over the last second, in ms. Above 35 ms the phone halves the share of
+  skippable frames it sends (60 fps down towards 30); below 25 ms it adds back
+  a tenth a second. Never forwarded to the app.
 - `layout`: the page decides pane sizes (main area = screen minus the app
   sidebar). Width and height must be even. The phone (re)creates one virtual
   display + encoder per pane.

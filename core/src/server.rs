@@ -13,7 +13,7 @@
 //!   listener gets the new bitrate level (see crate::rate).
 
 use crate::cert;
-use crate::rate::{RateControl, START_LEVEL, Sample};
+use crate::rate::{FrameShare, RateControl, START_LEVEL, Sample};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use std::collections::{HashMap, HashSet};
@@ -28,6 +28,7 @@ use wtransport::quinn::{TransportConfig, VarInt};
 use wtransport::{Connection, Endpoint, Identity, RecvStream, SendStream, ServerConfig};
 
 pub const FLAG_KEY: u8 = 1;
+pub const FLAG_SKIPPABLE: u8 = 2;
 pub const HEADER_LEN: usize = 24;
 const QUEUE_FRAMES: usize = 6;
 const INFLIGHT_STREAMS: usize = 6;
@@ -50,6 +51,7 @@ enum Kind {
     Move,
     /// Costly on the phone (see HEAVY_TYPES): limited to MAX_HEAVY_PER_SEC.
     Heavy,
+    Delay,
     Other,
 }
 const AUTH_TIMEOUT: Duration = Duration::from_secs(5);
@@ -61,7 +63,7 @@ const KEYFRAME_REQUEST_INTERVAL: Duration = Duration::from_millis(250);
 const AUTH_KEY_LABEL: &str = "carlink-auth-key-v1:";
 const AUTH_MAC_LABEL: &[u8] = b"carlink-auth-v1|";
 /// Control message types the page may send (anything else closes the session).
-const CONTROL_TYPES: &[&str] = &["hello", "layout", "apps", "launch", "touch", "key", "keyframe", "notif-open", "close", "close-all", "app-icons", "media-cmd", "app-sizes"];
+const CONTROL_TYPES: &[&str] = &["hello", "layout", "apps", "launch", "touch", "key", "keyframe", "notif-open", "close", "close-all", "app-icons", "media-cmd", "app-sizes", "delay"];
 
 /// Callbacks into the app (implemented over JNI in lib.rs).
 pub trait Listener: Send + Sync + 'static {
@@ -98,6 +100,7 @@ struct SessionHandle {
 struct Shared {
     session: Option<SessionHandle>,
     backpressure: Backpressure,
+    frame_share: FrameShare,
     failures: HashMap<IpAddr, (u32, Instant)>,
 }
 
@@ -467,6 +470,11 @@ async fn write_line(send: &mut SendStream, line: &str) -> anyhow::Result<()> {
 
 /// Validate a control line from the page: the message re-serialized if its
 /// type is allowed, and how it counts against the budgets.
+fn delay_p95(msg: &str) -> Option<f64> {
+    let v: serde_json::Value = serde_json::from_str(msg).ok()?;
+    v.get("p95")?.as_f64().filter(|d| d.is_finite() && *d >= 0.0)
+}
+
 fn validate_control(line: &str) -> Option<(String, Kind)> {
     let v: serde_json::Value = serde_json::from_str(line).ok()?;
     let t = v.get("t")?.as_str()?;
@@ -477,6 +485,8 @@ fn validate_control(line: &str) -> Option<(String, Kind)> {
         Kind::Move
     } else if HEAVY_TYPES.contains(&t) {
         Kind::Heavy
+    } else if t == "delay" {
+        Kind::Delay
     } else {
         Kind::Other
     };
@@ -490,7 +500,7 @@ fn over_budget(count: u32, heavy_count: u32, kind: Kind) -> bool {
     match kind {
         Kind::Move => count > MAX_CONTROL_PER_SEC,
         Kind::Heavy => heavy_count > MAX_HEAVY_PER_SEC,
-        Kind::Other => false,
+        Kind::Delay | Kind::Other => false,
     }
 }
 
@@ -562,6 +572,7 @@ impl Server {
         let shared = Arc::new(Mutex::new(Shared {
             session: None,
             backpressure: Backpressure::default(),
+            frame_share: FrameShare::new(Instant::now()),
             failures: HashMap::new(),
         }));
         let (config, week) = server_config(opts.port, &opts.code)?;
@@ -648,6 +659,9 @@ impl Server {
             let mut guard = self.shared.lock().unwrap();
             let s = &mut *guard;
             let Some(session) = s.session.as_ref() else { return false };
+            if flags & FLAG_SKIPPABLE != 0 && !s.frame_share.admit() {
+                return true;
+            }
             let frames = &session.frames;
             s.backpressure.admit(pane, flags & FLAG_KEY != 0, Instant::now(), || {
                 frames.try_send(frame).map_err(|e| match e {
@@ -761,6 +775,7 @@ async fn handle_session(
             listener.on_session(false, "replaced");
         }
         s.backpressure.reset();
+        s.frame_share = FrameShare::new(Instant::now());
         // Called under the lock so session up/down events stay in order.
         listener.on_session(true, &remote);
     }
@@ -840,6 +855,13 @@ async fn handle_session(
             }
             if !is_current() {
                 break;
+            }
+            if kind == Kind::Delay {
+                let p95 = delay_p95(&msg);
+                if let Some(share) = shared.lock().unwrap().frame_share.report(Instant::now(), p95) {
+                    log::info!("skippable frame share {share:.2} (delay p95 {p95:?} ms)");
+                }
+                continue;
             }
             listener.on_control(&msg);
         }
@@ -951,6 +973,11 @@ mod tests {
     fn control_validation() {
         assert_eq!(validate_control(r#"{"t":"keyframe","pane":0}"#), Some((r#"{"pane":0,"t":"keyframe"}"#.to_string(), Kind::Other)));
         assert!(validate_control(r#"{"t":"rm -rf"}"#).is_none());
+        assert_eq!(validate_control(r#"{"t":"delay","p95":41.5}"#).map(|(_, k)| k), Some(Kind::Delay));
+        assert_eq!(delay_p95(r#"{"t":"delay","p95":41.5}"#), Some(41.5));
+        assert_eq!(delay_p95(r#"{"t":"delay","p95":null}"#), None);
+        assert_eq!(delay_p95(r#"{"t":"delay","p95":-3}"#), None);
+        assert_eq!(delay_p95(r#"{"t":"delay","p95":"9"}"#), None);
         assert!(validate_control("not json").is_none());
         assert!(validate_control(r#"["t"]"#).is_none());
         let deep = "[".repeat(10_000) + &"]".repeat(10_000);

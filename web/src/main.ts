@@ -25,7 +25,7 @@ import {
   type Banner, type Notif,
 } from './notifs';
 import { addressError, capPane, effective, loadSaved, paneDpi, sameEndpoint, save, uiScale, validPort, type Settings } from './settings';
-import { Samples } from './stats';
+import { delayReport, Samples } from './stats';
 import { attachTouch } from './touch';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -34,6 +34,7 @@ const DEMO = params.get('demo') === '1';
 const MAX_RECENTS = 5;
 /** Time for a closed app's sidebar icon to shrink away (.recent.leaving) before it's dropped. */
 const LEAVE_MS = 180;
+const DELAY_REPORT_MS = 1000;
 let debugOn = params.get('debug') === '1';
 /** Build id (`vite.config.ts`): "YYMMDD-HHMM-<content hash>", or "dev". */
 const BUILD = /^\d{6}-\d{4}-[0-9a-f]{8}$/.test(__BUILD__) ? __BUILD__ : 'dev';
@@ -200,6 +201,11 @@ const conn = new Connection({
   onClock: (offsetMs) => toWorker({ type: 'clock', offsetMs }),
   appSizes: () => appSizes,
 });
+
+setInterval(() => {
+  const p95 = delayReport(panes.map((p) => p.stats?.delayRecentP95 ?? null));
+  if (p95 !== null && lastStatus.s === 'connected') send({ t: 'delay', p95 });
+}, DELAY_REPORT_MS);
 
 function send(m: PageMsg) {
   if (DEMO) {
