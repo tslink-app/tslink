@@ -48,5 +48,5 @@ dependencies {
     implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is a stub in local unit tests.
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
 }
